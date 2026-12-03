@@ -163,6 +163,8 @@ export interface RimeIceToggles {
   grammar_collocation_min_length?: number; // 搭配最小长度 (默认 2)
   // 打字统计
   enable_typing_stats?: boolean; // 打字统计开关
+  // 动态词频调整与用户词典学习 (translator/enable_user_dict)
+  enable_user_dict?: boolean;
 }
 
 export interface TypingStatsStatus {

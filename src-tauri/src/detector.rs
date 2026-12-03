@@ -981,10 +981,53 @@ pub fn detect_system_applications() -> Vec<SystemAppItem> {
 
     #[cfg(target_os = "macos")]
     {
+        // 1. 通过 macOS 原生无权限弹窗的 `lsappinfo list` 获取当前运行中的前台应用及其 Bundle ID
+        let mut running_bundles: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+        if let Ok(output) = std::process::Command::new("/usr/bin/lsappinfo").arg("list").output() {
+            if output.status.success() {
+                let text = String::from_utf8_lossy(&output.stdout);
+                let mut cur_name = String::new();
+                let mut cur_bundle = String::new();
+                let mut cur_is_fg = false;
+
+                let flush_entry = |name: &str, bundle: &str, is_fg: bool, map: &mut std::collections::HashMap<String, String>| {
+                    if is_fg && !bundle.is_empty() && bundle != "[ NULL ]" {
+                        map.entry(bundle.to_string()).or_insert_with(|| {
+                            if name.is_empty() { bundle.to_string() } else { name.to_string() }
+                        });
+                    }
+                };
+
+                for line in text.lines() {
+                    let trimmed = line.trim();
+                    // 新条目头形如: 1) "Finder" ASN:0x0-0x1001:
+                    if trimmed.contains(") \"") && trimmed.contains("ASN:") {
+                        flush_entry(&cur_name, &cur_bundle, cur_is_fg, &mut running_bundles);
+                        cur_name.clear();
+                        cur_bundle.clear();
+                        cur_is_fg = false;
+                        if let Some(start) = trimmed.find('"') {
+                            if let Some(end) = trimmed[start + 1..].find('"') {
+                                cur_name = trimmed[start + 1..start + 1 + end].to_string();
+                            }
+                        }
+                    } else if let Some(rest) = trimmed.strip_prefix("bundleID=") {
+                        cur_bundle = rest.trim_matches('"').trim().to_string();
+                    } else if trimmed.contains("type=\"Foreground\"") {
+                        cur_is_fg = true;
+                    }
+                }
+                flush_entry(&cur_name, &cur_bundle, cur_is_fg, &mut running_bundles);
+            }
+        }
+
+        // 2. 常见内置中文友好名称映射表
         let well_known_mac_apps = [
             ("com.apple.Terminal", "Terminal 终端"),
             ("com.googlecode.iterm2", "iTerm2 终端"),
             ("com.microsoft.VSCode", "Visual Studio Code"),
+            ("com.todesktop.230313mzl4w4u92", "Cursor AI 编辑器"),
+            ("dev.zed.Zed", "Zed 编辑器"),
             ("com.google.Chrome", "Google Chrome"),
             ("org.mozilla.firefox", "Firefox 网页浏览器"),
             ("com.apple.Safari", "Safari 浏览器"),
@@ -992,16 +1035,82 @@ pub fn detect_system_applications() -> Vec<SystemAppItem> {
             ("com.tencent.xinWeChat", "微信 (WeChat)"),
             ("com.tencent.qq", "腾讯 QQ"),
             ("md.obsidian", "Obsidian 笔记"),
-            ("alacritty", "Alacritty 终端"),
-            ("kitty", "Kitty 终端"),
+            ("com.electron.lark", "飞书 (Lark)"),
+            ("com.alibaba.DingTalkMac", "钉钉 (DingTalk)"),
+            ("org.alacritty", "Alacritty 终端"),
+            ("net.kovidgoyal.kitty", "Kitty 终端"),
+            ("com.github.wez.wezterm", "WezTerm 终端"),
+            ("com.jetbrains.intellij", "IntelliJ IDEA"),
+            ("com.jetbrains.pycharm", "PyCharm"),
+            ("abnerworks.Typora", "Typora Markdown"),
         ];
+
         for (bundle_id, label) in &well_known_mac_apps {
+            let is_running = running_bundles.contains_key(*bundle_id);
             seen_names.insert(bundle_id.to_string());
             results.push(SystemAppItem {
                 name: bundle_id.to_string(),
                 display_name: label.to_string(),
-                is_running: false,
+                is_running,
             });
+        }
+
+        // 3. 将其他正在运行的前台应用直接加入列表
+        for (bundle_id, app_name) in &running_bundles {
+            if !seen_names.contains(bundle_id) {
+                seen_names.insert(bundle_id.clone());
+                results.push(SystemAppItem {
+                    name: bundle_id.clone(),
+                    display_name: app_name.clone(),
+                    is_running: true,
+                });
+            }
+        }
+
+        // 4. 扫描 macOS 标准应用程序目录中的 *.app，读取其 Info.plist 中的 CFBundleIdentifier
+        let mut app_dirs: Vec<PathBuf> = vec![
+            PathBuf::from("/Applications"),
+            PathBuf::from("/System/Applications"),
+            PathBuf::from("/System/Applications/Utilities"),
+        ];
+        if let Ok(home) = std::env::var("HOME") {
+            app_dirs.push(PathBuf::from(home).join("Applications"));
+        }
+
+        for dir in &app_dirs {
+            if let Ok(entries) = std::fs::read_dir(dir) {
+                for entry in entries.flatten() {
+                    let path = entry.path();
+                    if path.extension().and_then(|e| e.to_str()) == Some("app") {
+                        let plist = path.join("Contents").join("Info.plist");
+                        if plist.exists() {
+                            if let Ok(out) = std::process::Command::new("/usr/bin/plutil")
+                                .args(["-extract", "CFBundleIdentifier", "raw", "-o", "-"])
+                                .arg(&plist)
+                                .output()
+                            {
+                                if out.status.success() {
+                                    let bundle_id = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                                    if !bundle_id.is_empty() && !seen_names.contains(&bundle_id) {
+                                        let display = path
+                                            .file_stem()
+                                            .and_then(|s| s.to_str())
+                                            .unwrap_or(&bundle_id)
+                                            .to_string();
+                                        let is_running = running_bundles.contains_key(&bundle_id);
+                                        seen_names.insert(bundle_id.clone());
+                                        results.push(SystemAppItem {
+                                            name: bundle_id,
+                                            display_name: display,
+                                            is_running,
+                                        });
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 

@@ -251,6 +251,7 @@ export const RimeIceView: React.FC<RimeIceViewProps> = ({
               full_shape: res.toggles.full_shape,
               ascii_punct: res.toggles.ascii_punct,
               spelling_hints: res.toggles.spelling_hints,
+              enable_user_dict: res.toggles.enable_user_dict,
             });
           }
         }
@@ -1541,6 +1542,48 @@ export const RimeIceView: React.FC<RimeIceViewProps> = ({
                     ...(isMint ? { tone_display: val } : {}),
                   });
                 }}
+              />
+              <span className="slider"></span>
+            </label>
+          </div>
+
+          {/* 动态词频调整 (translator/enable_user_dict) */}
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '14px 16px', borderRadius: '10px', backgroundColor: 'var(--bg-tertiary)', border: (toggles.enable_user_dict ?? true) ? '1px solid #34d399' : '1px solid var(--border)', gap: '12px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+              <div style={{ padding: '8px', borderRadius: '8px', backgroundColor: 'rgba(52, 211, 153, 0.15)', color: '#34d399', flexShrink: 0 }}>
+                <Sparkles size={18} />
+              </div>
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '3px', flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-main)', whiteSpace: 'nowrap' }}>
+                    动态词频调整 (enable_user_dict)
+                  </span>
+                  <span
+                    style={{
+                      fontSize: '11px',
+                      fontWeight: 700,
+                      padding: '2px 7px',
+                      borderRadius: '4px',
+                      backgroundColor: (toggles.enable_user_dict ?? true) ? 'rgba(52, 211, 153, 0.2)' : 'rgba(251, 191, 36, 0.15)',
+                      color: (toggles.enable_user_dict ?? true) ? '#34d399' : '#fbbf24',
+                      whiteSpace: 'nowrap',
+                      flexShrink: 0,
+                      display: 'inline-block',
+                    }}
+                  >
+                    {(toggles.enable_user_dict ?? true) ? '动态调频' : '固定词频'}
+                  </span>
+                </div>
+                <div style={{ fontSize: '12px', color: 'var(--text-dim)' }}>
+                  开启后根据您的输入习惯自动调高常用词频并记忆自造词；关闭后锁定词库静态排序（适合习惯固定候选位次盲打或搭配语言模型追求稳定顺序）。
+                </div>
+              </div>
+            </div>
+            <label className="toggle-switch" style={{ flexShrink: 0 }}>
+              <input
+                type="checkbox"
+                checked={toggles.enable_user_dict ?? true}
+                onChange={(e) => updateToggles({ enable_user_dict: e.target.checked })}
               />
               <span className="slider"></span>
             </label>

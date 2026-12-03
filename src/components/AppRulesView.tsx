@@ -1,22 +1,18 @@
 import { useState, useEffect } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { AppOptionItem, EnvironmentStatus, SystemAppItem } from '../types';
-import { Monitor, Plus, Trash2, Shield, CheckSquare, Save, Activity, HelpCircle, ChevronDown, ChevronUp, Sparkles } from 'lucide-react';
+import { Monitor, Plus, Trash2, Shield, CheckSquare, Activity, HelpCircle, ChevronDown, ChevronUp, Sparkles } from 'lucide-react';
 
 interface AppRulesViewProps {
   appOptions: AppOptionItem[];
   env?: EnvironmentStatus | null;
   onChange: (options: AppOptionItem[]) => void;
-  onSaveAndDeploy?: () => void;
-  saving?: boolean;
 }
 
 export const AppRulesView: React.FC<AppRulesViewProps> = ({
   appOptions = [],
   env,
   onChange,
-  onSaveAndDeploy,
-  saving = false,
 }) => {
   const [newAppName, setNewAppName] = useState('');
   const [newAscii, setNewAscii] = useState(true);
@@ -69,7 +65,7 @@ export const AppRulesView: React.FC<AppRulesViewProps> = ({
       ...appOptions,
     ]);
     setNewAppName('');
-    showNotice(`已成功添加「${name}」专属规则！点击右上角或下方【保存并部署】立即生效`);
+    showNotice(`已成功添加「${name}」专属规则！点击右上角【保存并部署】立即生效`);
   };
 
   const handleDelete = (name: string) => {
@@ -156,29 +152,6 @@ export const AppRulesView: React.FC<AppRulesViewProps> = ({
             <Monitor size={22} color="#38bdf8" />
             <span>特定应用程序专属行为规则（app_options）</span>
           </div>
-
-          {onSaveAndDeploy && (
-            <button
-              type="button"
-              onClick={onSaveAndDeploy}
-              disabled={saving}
-              className="btn-primary"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                padding: '8px 16px',
-                fontSize: '13px',
-                fontWeight: 700,
-                borderRadius: '8px',
-                cursor: saving ? 'not-allowed' : 'pointer',
-                opacity: saving ? 0.7 : 1,
-              }}
-            >
-              {saving ? <Activity size={15} className="spin" /> : <Save size={15} />}
-              <span>{saving ? '正在编译部署...' : '保存并部署生效'}</span>
-            </button>
-          )}
         </div>
 
         <p style={{ fontSize: '13px', color: 'var(--text-muted)', marginBottom: '16px' }}>
@@ -324,7 +297,7 @@ export const AppRulesView: React.FC<AppRulesViewProps> = ({
                     type="button"
                     onClick={() => {
                       if (!exists) {
-                        handleAddRule(app.name, true, false);
+                        handleAddRule(app.name, true, newInline);
                       } else {
                         showNotice(`「${app.display_name}」已经在下方规则列表中`);
                       }
@@ -375,7 +348,7 @@ export const AppRulesView: React.FC<AppRulesViewProps> = ({
                 type="button"
                 onClick={() => {
                   if (!exists) {
-                    handleAddRule(p.name, true, false);
+                    handleAddRule(p.name, true, newInline);
                   } else {
                     setNewAppName(p.name);
                     showNotice(`应用「${p.label}」已添加，正在选中该名称`);
@@ -461,11 +434,16 @@ export const AppRulesView: React.FC<AppRulesViewProps> = ({
               ) : env?.platform === 'macos' ? (
                 <>
                   <p style={{ margin: '4px 0' }}>
-                    <strong>macOS 鼠须管 (Squirrel) 匹配规则：</strong>
-                    macOS 下通常优先匹配应用的 Bundle Identifier（例如 <code style={{ color: '#38bdf8' }}>"com.microsoft.VSCode"</code>、<code style={{ color: '#38bdf8' }}>"com.apple.Terminal"</code>、<code style={{ color: '#38bdf8' }}>"md.obsidian"</code>）。
+                    <strong>方法一（RimeTune 智能探测，推荐）：</strong>
+                    已自动扫描 <code>/Applications</code> 与当前正在运行的前台应用。只要目标软件已安装或正在运行，可直接点击上方绿色运行胶囊，或在输入框输入软件名通过下拉联想一键选择。
                   </p>
                   <p style={{ margin: '4px 0' }}>
-                    在上方输入框支持输入 Bundle ID 或程序名称；添加后点击右上方【保存并部署】，鼠须管即可在对应应用启动时生效专属输入模式。
+                    <strong>方法二（终端一行命令精准查询 Bundle ID）：</strong>
+                    打开「终端」运行 <code style={{ color: '#38bdf8' }}>osascript -e 'id of app "软件名"'</code>（例如 <code style={{ color: '#34d399' }}>osascript -e 'id of app "Safari"'</code> 或 <code style={{ color: '#34d399' }}>osascript -e 'id of app "WeChat"'</code>），终端会直接输出鼠须管所需的精准 Bundle ID。
+                  </p>
+                  <p style={{ margin: '4px 0' }}>
+                    <strong>方法三（拖入 .app 查询）：</strong>
+                    在终端输入 <code style={{ color: '#38bdf8' }}>mdls -name kMDItemCFBundleIdentifier -r </code>（注意末尾留空格），然后直接把「应用程序」里的软件拖进终端窗口按回车，即可获得准确的 Bundle ID。
                   </p>
                 </>
               ) : (

@@ -531,7 +531,7 @@ hilited_candidate_label_color: 0xFFD9F99D`;
             </div>
             <select
               value={styleConfig.color_scheme}
-              onChange={(e) => updateStyle({ color_scheme: e.target.value })}
+              onChange={(e) => updateStyle({ color_scheme: e.target.value, color_scheme_dark: e.target.value })}
               style={{
                 width: '100%',
                 padding: '10px 14px',
@@ -858,13 +858,12 @@ hilited_candidate_label_color: 0xFFD9F99D`;
                   borderRadius: '10px',
                   backgroundColor: 'var(--bg-secondary)',
                   border: '1px solid var(--border)',
-                  maxHeight: '260px',
                   display: 'flex',
                   flexDirection: 'column',
                   gap: '10px',
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', position: 'relative' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', position: 'relative', flexShrink: 0 }}>
                   <Search size={14} style={{ position: 'absolute', left: '10px', color: '#94a3b8' }} />
                   <input
                     type="text"
@@ -880,63 +879,76 @@ hilited_candidate_label_color: 0xFFD9F99D`;
                       color: 'var(--text-main)',
                       fontSize: '12px',
                       outline: 'none',
+                      boxSizing: 'border-box',
                     }}
                   />
                   {fontSearch && (
                     <button
                       type="button"
                       onClick={() => setFontSearch('')}
-                      style={{ fontSize: '11px', color: '#94a3b8', background: 'none', border: 'none', cursor: 'pointer' }}
+                      style={{ fontSize: '11px', color: '#94a3b8', background: 'none', border: 'none', cursor: 'pointer', flexShrink: 0 }}
                     >
                       清空
                     </button>
                   )}
                 </div>
 
+                {/* 独立滚动包裹容器：避免 macOS WKWebView 中 CSS Grid 直接设置 maxHeight + overflowY 导致隐式行高被压缩重叠 */}
                 <div
                   style={{
                     overflowY: 'auto',
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))',
-                    gap: '6px',
+                    maxHeight: '210px',
                     paddingRight: '4px',
-                    maxHeight: '190px',
                   }}
                 >
-                  {filteredFonts.map((fontName) => {
-                    const isSelected = styleConfig.font_face.trim().toLowerCase() === fontName.toLowerCase();
-                    return (
-                      <button
-                        key={fontName}
-                        type="button"
-                        onClick={() => {
-                          updateStyle({ font_face: fontName });
-                        }}
-                        style={{
-                          padding: '7px 10px',
-                          borderRadius: '6px',
-                          textAlign: 'left',
-                          backgroundColor: isSelected ? 'var(--accent-glow)' : 'var(--bg-card)',
-                          border: isSelected ? '1px solid var(--accent)' : '1px solid var(--border)',
-                          color: isSelected ? 'var(--accent)' : 'var(--text-primary)',
-                          fontSize: '12px',
-                          cursor: 'pointer',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: '6px',
-                          overflow: 'hidden',
-                          fontFamily: fontName,
-                        }}
-                        title={fontName}
-                      >
-                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {fontName}
-                        </span>
-                        {isSelected && <Check size={13} style={{ flexShrink: 0 }} />}
-                      </button>
-                    );
-                  })}
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(auto-fill, minmax(170px, 1fr))',
+                      gridAutoRows: '34px',
+                      alignContent: 'start',
+                      gap: '8px',
+                    }}
+                  >
+                    {filteredFonts.map((fontName) => {
+                      const isSelected = styleConfig.font_face.trim().toLowerCase() === fontName.toLowerCase();
+                      return (
+                        <button
+                          key={fontName}
+                          type="button"
+                          onClick={() => {
+                            updateStyle({ font_face: fontName });
+                          }}
+                          style={{
+                            height: '34px',
+                            minHeight: '34px',
+                            lineHeight: '20px',
+                            boxSizing: 'border-box',
+                            padding: '6px 10px',
+                            borderRadius: '6px',
+                            textAlign: 'left',
+                            backgroundColor: isSelected ? 'var(--accent-glow)' : 'var(--bg-card)',
+                            border: isSelected ? '1px solid var(--accent)' : '1px solid var(--border)',
+                            color: isSelected ? 'var(--accent)' : 'var(--text-primary)',
+                            fontSize: '12px',
+                            cursor: 'pointer',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: '6px',
+                            overflow: 'hidden',
+                            fontFamily: 'inherit',
+                          }}
+                          title={fontName}
+                        >
+                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'block', flex: 1 }}>
+                            {fontName}
+                          </span>
+                          {isSelected && <Check size={13} style={{ flexShrink: 0 }} />}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
             )}

@@ -226,6 +226,10 @@ impl Default for FuzzyPinyinConfig {
     }
 }
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct RimeIceToggles {
     pub emoji: bool,
@@ -269,6 +273,9 @@ pub struct RimeIceToggles {
     // 打字统计 (input_stats.lua)
     #[serde(default)]
     pub enable_typing_stats: bool,
+    // 动态词频调整与用户词典学习 (translator/enable_user_dict)
+    #[serde(default = "default_true")]
+    pub enable_user_dict: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -319,6 +326,7 @@ impl Default for RimeIceToggles {
             grammar_collocation_max_length: 6,
             grammar_collocation_min_length: 2,
             enable_typing_stats: false,
+            enable_user_dict: true,
         }
     }
 }
@@ -1339,12 +1347,27 @@ pub fn enumerate_system_fonts() -> Vec<String> {
 
     #[cfg(target_os = "macos")]
     {
-        for dir in &["/Library/Fonts", "/System/Library/Fonts"] {
+        for dir in &["/Library/Fonts", "/System/Library/Fonts", "/System/Library/Fonts/Supplemental"] {
             if let Ok(entries) = std::fs::read_dir(dir) {
                 for entry in entries.flatten() {
                     let path = entry.path();
+                    if !path.is_file() {
+                        continue;
+                    }
+                    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+                    if !matches!(ext.as_str(), "ttf" | "otf" | "ttc" | "dfont") {
+                        continue;
+                    }
                     if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
-                        if !stem.starts_with('.') {
+                        let lower = stem.to_ascii_lowercase();
+                        if !stem.starts_with('.')
+                            && !stem.starts_with("SFNS")
+                            && !lower.contains("lastresort")
+                            && !lower.contains("emoji")
+                            && !lower.contains("dingbats")
+                            && !lower.contains("wingdings")
+                            && !lower.contains("webdings")
+                        {
                             fonts.insert(stem.to_string());
                         }
                     }
@@ -3193,6 +3216,27 @@ fn detect_spelling_hints_from_val(val: &serde_yaml::Value) -> Option<bool> {
     None
 }
 
+fn detect_enable_user_dict_from_val(val: &serde_yaml::Value) -> Option<bool> {
+    if let Some(patch) = val.get("patch").and_then(|p| p.as_mapping()) {
+        if let Some(v) = patch.get(&serde_yaml::Value::String("translator/enable_user_dict".to_string())) {
+            if let Some(b) = v.as_bool() {
+                return Some(b);
+            }
+        }
+        if let Some(trans) = patch.get(&serde_yaml::Value::String("translator".to_string())) {
+            if let Some(b) = trans.get("enable_user_dict").and_then(|v| v.as_bool()) {
+                return Some(b);
+            }
+        }
+    }
+    if let Some(trans) = val.get("translator") {
+        if let Some(b) = trans.get("enable_user_dict").and_then(|v| v.as_bool()) {
+            return Some(b);
+        }
+    }
+    None
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct SchemaStateConfig {
     pub schema_id: String,
@@ -3231,6 +3275,9 @@ pub fn get_schema_toggles_and_fuzzy(user_dir: &str, schema_id: &str) -> SchemaSt
                 }
                 if let Some(b) = detect_spelling_hints_from_val(&val) {
                     toggles.spelling_hints = b;
+                }
+                if let Some(b) = detect_enable_user_dict_from_val(&val) {
+                    toggles.enable_user_dict = b;
                 }
                 if let Some(b) = detect_switch_reset(&val, "chinese_english") { toggles.chinese_english = b; }
                 if let Some(b) = detect_switch_reset(&val, "mars") { toggles.mars = b; }
@@ -3330,6 +3377,7 @@ pub fn get_schema_toggles_and_fuzzy(user_dir: &str, schema_id: &str) -> SchemaSt
                 if let Some(b) = detect_schema_switch_state(&val, user_dir, schema_id, &["charset_filter"]) { toggles.charset_filter = b; }
                 if let Some(b) = detect_schema_switch_state(&val, user_dir, schema_id, &["abbrev"]) { toggles.abbrev = b; }
                 if let Some(b) = detect_spelling_hints_from_val(&val) { toggles.spelling_hints = b; }
+                if let Some(b) = detect_enable_user_dict_from_val(&val) { toggles.enable_user_dict = b; }
                 if let Some(b) = detect_schema_switch_state(&val, user_dir, schema_id, &["tone_hint"]) {
                     toggles.spelling_hints = b;
                 }
@@ -3669,8 +3717,8 @@ pub fn load_unified_config(user_dir: &str) -> UnifiedFullConfig {
         if let Ok(c) = fs::read_to_string(&cpath) {
             if let Ok(val) = serde_yaml::from_str::<serde_yaml::Value>(&c) {
                 if let Some(patch) = val.get("patch").and_then(|p| p.as_mapping()) {
-                    // 使用 map 准确合并 flat 和 nested 的 app_options
-                    let mut app_map: std::collections::BTreeMap<String, (bool, bool)> = std::collections::BTreeMap::new();
+                    // 使用 map 准确合并 flat 和 nested 的 app_options（inline_preedit 未显式指定时继承全局 style.inline_preedit）
+                    let mut app_map: std::collections::BTreeMap<String, (bool, Option<bool>)> = std::collections::BTreeMap::new();
 
                     for (k, v) in patch {
                         if let Some(key_str) = k.as_str() {
@@ -3754,15 +3802,29 @@ pub fn load_unified_config(user_dir: &str) -> UnifiedFullConfig {
                                         let sub = key_str.replace("app_options/", "");
                                         if sub.ends_with("/ascii_mode") {
                                             let app_name = sub.replace("/ascii_mode", "");
-                                            let entry = app_map.entry(app_name).or_insert((false, false));
+                                            let entry = app_map.entry(app_name).or_insert((false, None));
                                             if let Some(b) = v.as_bool() { entry.0 = b; }
                                         } else if sub.ends_with("/inline_preedit") {
                                             let app_name = sub.replace("/inline_preedit", "");
-                                            let entry = app_map.entry(app_name).or_insert((false, false));
-                                            if let Some(b) = v.as_bool() { entry.1 = b; }
+                                            let entry = app_map.entry(app_name).or_insert((false, None));
+                                            if let Some(b) = v.as_bool() { entry.1 = Some(b); }
+                                        } else if sub.ends_with("/no_inline") {
+                                            let app_name = sub.replace("/no_inline", "");
+                                            let entry = app_map.entry(app_name).or_insert((false, None));
+                                            if let Some(b) = v.as_bool() { entry.1 = Some(!b); }
+                                        } else if sub.ends_with("/inline") {
+                                            let app_name = sub.replace("/inline", "");
+                                            let entry = app_map.entry(app_name).or_insert((false, None));
+                                            if let Some(b) = v.as_bool() { entry.1 = Some(b); }
                                         } else if let Some(m) = v.as_mapping() {
                                             let ascii = m.get(&serde_yaml::Value::String("ascii_mode".to_string())).and_then(|b| b.as_bool()).unwrap_or(false);
-                                            let inline = m.get(&serde_yaml::Value::String("inline_preedit".to_string())).and_then(|b| b.as_bool()).unwrap_or(false);
+                                            let inline = if let Some(no_in) = m.get(&serde_yaml::Value::String("no_inline".to_string())).and_then(|b| b.as_bool()) {
+                                                Some(!no_in)
+                                            } else if let Some(in_v) = m.get(&serde_yaml::Value::String("inline".to_string())).and_then(|b| b.as_bool()) {
+                                                Some(in_v)
+                                            } else {
+                                                m.get(&serde_yaml::Value::String("inline_preedit".to_string())).and_then(|b| b.as_bool())
+                                            };
                                             app_map.insert(sub, (ascii, inline));
                                         }
                                     }
@@ -3787,18 +3849,24 @@ pub fn load_unified_config(user_dir: &str) -> UnifiedFullConfig {
                         for (ak, av) in app_obj {
                             if let Some(app_name) = ak.as_str() {
                                 let ascii = av.get("ascii_mode").and_then(|b| b.as_bool()).unwrap_or(false);
-                                let inline = av.get("inline_preedit").and_then(|b| b.as_bool()).unwrap_or(false);
+                                let inline = if let Some(no_in) = av.get("no_inline").and_then(|b| b.as_bool()) {
+                                    Some(!no_in)
+                                } else if let Some(in_v) = av.get("inline").and_then(|b| b.as_bool()) {
+                                    Some(in_v)
+                                } else {
+                                    av.get("inline_preedit").and_then(|b| b.as_bool())
+                                };
                                 app_map.insert(app_name.to_string(), (ascii, inline));
                             }
                         }
                     }
 
-                    // 转换为 Vec<AppOptionItem>
+                    // 转换为 Vec<AppOptionItem>（未显式覆写时自动继承全局 style.inline_preedit）
                     for (app_name, (ascii, inline)) in app_map {
                         app_options.push(AppOptionItem {
                             app_name,
                             ascii_mode: ascii,
-                            inline_preedit: inline,
+                            inline_preedit: inline.unwrap_or(style.inline_preedit),
                         });
                     }
 
@@ -3981,15 +4049,15 @@ pub fn load_unified_config(user_dir: &str) -> UnifiedFullConfig {
                                     let sub = key_str.replace("app_options/", "");
                                     if sub.ends_with("/ascii_mode") {
                                         let app_name = sub.replace("/ascii_mode", "");
-                                        let entry = default_app_map.entry(app_name).or_insert((false, false));
+                                        let entry = default_app_map.entry(app_name).or_insert((false, true));
                                         if let Some(b) = v.as_bool() { entry.0 = b; }
                                     } else if sub.ends_with("/inline_preedit") {
                                         let app_name = sub.replace("/inline_preedit", "");
-                                        let entry = default_app_map.entry(app_name).or_insert((false, false));
+                                        let entry = default_app_map.entry(app_name).or_insert((false, true));
                                         if let Some(b) = v.as_bool() { entry.1 = b; }
                                     } else if let Some(m) = v.as_mapping() {
                                         let ascii = m.get(&serde_yaml::Value::String("ascii_mode".to_string())).and_then(|b| b.as_bool()).unwrap_or(false);
-                                        let inline = m.get(&serde_yaml::Value::String("inline_preedit".to_string())).and_then(|b| b.as_bool()).unwrap_or(false);
+                                        let inline = m.get(&serde_yaml::Value::String("inline_preedit".to_string())).and_then(|b| b.as_bool()).unwrap_or(true);
                                         default_app_map.insert(sub, (ascii, inline));
                                     }
                                 }
@@ -3999,7 +4067,7 @@ pub fn load_unified_config(user_dir: &str) -> UnifiedFullConfig {
                             for (app_key, app_val) in app_obj {
                                 if let Some(app_name) = app_key.as_str() {
                                     let ascii = app_val.get(&serde_yaml::Value::String("ascii_mode".to_string())).and_then(|v| v.as_bool()).unwrap_or(false);
-                                    let inline = app_val.get(&serde_yaml::Value::String("inline_preedit".to_string())).and_then(|v| v.as_bool()).unwrap_or(false);
+                                    let inline = app_val.get(&serde_yaml::Value::String("inline_preedit".to_string())).and_then(|v| v.as_bool()).unwrap_or(true);
                                     default_app_map.insert(app_name.to_string(), (ascii, inline));
                                 }
                             }
@@ -4122,6 +4190,7 @@ pub fn load_unified_config(user_dir: &str) -> UnifiedFullConfig {
                     if let Some(b) = detect_switch_reset(&val, "charset_filter") { rime_ice_toggles.charset_filter = b; }
                     if let Some(b) = detect_switch_reset(&val, "abbrev") { rime_ice_toggles.abbrev = b; }
                     if let Some(b) = detect_spelling_hints_from_val(&val) { rime_ice_toggles.spelling_hints = b; }
+                    if let Some(b) = detect_enable_user_dict_from_val(&val) { rime_ice_toggles.enable_user_dict = b; }
                     if let Some(b) = detect_switch_reset(&val, "dict_comment") { rime_ice_toggles.dict_comment = b; }
 
                     if let Some(translators) = val.get("engine").and_then(|e| e.get("translators")) {
@@ -4200,6 +4269,7 @@ pub fn load_unified_config(user_dir: &str) -> UnifiedFullConfig {
                     if let Some(b) = detect_schema_switch_state(&val, user_dir, sid, &["charset_filter"]) { rime_ice_toggles.charset_filter = b; }
                     if let Some(b) = detect_schema_switch_state(&val, user_dir, sid, &["abbrev"]) { rime_ice_toggles.abbrev = b; }
                     if let Some(b) = detect_spelling_hints_from_val(&val) { rime_ice_toggles.spelling_hints = b; }
+                    if let Some(b) = detect_enable_user_dict_from_val(&val) { rime_ice_toggles.enable_user_dict = b; }
                     if let Some(b) = detect_schema_switch_state(&val, user_dir, sid, &["tone_hint"]) {
                         rime_ice_toggles.spelling_hints = b;
                     }
@@ -4384,15 +4454,30 @@ pub fn save_unified_config(user_dir: &str, config: UnifiedFullConfig) -> Result<
         .map(|s| s.id.as_str());
     update_user_yaml_options(user_dir, &config.rime_ice_toggles, primary_schema_id);
 
-    // 1. 保存 weasel.custom.yaml
+    let is_linux = cfg!(target_os = "linux") || user_dir.contains("fcitx5") || user_dir.contains("ibus");
+    let is_macos = cfg!(target_os = "macos") || user_dir.contains("Library/Rime");
+
+    // 1. 保存 weasel.custom.yaml / squirrel.custom.yaml
     let mut weasel_yaml = String::new();
-    weasel_yaml.push_str("# WeaselTune 生成的定制外观与应用补丁\n");
+    weasel_yaml.push_str("# RimeTune 生成的定制外观与应用补丁\n");
     weasel_yaml.push_str("patch:\n");
     weasel_yaml.push_str("  # 外观样式定制\n");
     weasel_yaml.push_str(&format!("  \"style/horizontal\": {}\n", config.style.horizontal));
     weasel_yaml.push_str(&format!("  \"style/page_size\": {}\n", config.style.page_size));
     weasel_yaml.push_str(&format!("  \"style/color_scheme\": \"{}\"\n", yaml_escape_str(&config.style.color_scheme)));
-    if let Some(dark) = &config.style.color_scheme_dark {
+    // 在 macOS 鼠须管下，若系统处于深色模式或自动切换外观，会读取 style/color_scheme_dark；
+    // 若其仍为默认占位值 "nord"（鼠须管原生未内置）或为空，则同步为当前选中的皮肤，避免切深色后回退为黑白原生主题。
+    let effective_dark_scheme: Option<String> = if is_macos {
+        match &config.style.color_scheme_dark {
+            Some(dark) if !dark.trim().is_empty() && !(dark == "nord" && config.style.color_scheme != "nord") => {
+                Some(dark.clone())
+            }
+            _ => Some(config.style.color_scheme.clone()),
+        }
+    } else {
+        config.style.color_scheme_dark.clone()
+    };
+    if let Some(dark) = &effective_dark_scheme {
         weasel_yaml.push_str(&format!("  \"style/color_scheme_dark\": \"{}\"\n", yaml_escape_str(dark)));
     }
     weasel_yaml.push_str(&format!("  \"style/font_face\": \"{}\"\n", yaml_escape_str(&config.style.font_face)));
@@ -4446,18 +4531,37 @@ pub fn save_unified_config(user_dir: &str, config: UnifiedFullConfig) -> Result<
         if !name.is_empty() {
             let escaped_name = yaml_escape_str(name);
             weasel_yaml.push_str(&format!("  \"app_options/{}/ascii_mode\": {}\n", escaped_name, app.ascii_mode));
-            weasel_yaml.push_str(&format!("  \"app_options/{}/inline_preedit\": {}\n", escaped_name, app.inline_preedit));
+            if is_macos {
+                // macOS 鼠须管 (Squirrel)：仅在与全局 style/inline_preedit 不同时写入原生 no_inline / inline 覆写
+                if !app.inline_preedit && config.style.inline_preedit {
+                    weasel_yaml.push_str(&format!("  \"app_options/{}/no_inline\": true\n", escaped_name));
+                } else if app.inline_preedit && !config.style.inline_preedit {
+                    weasel_yaml.push_str(&format!("  \"app_options/{}/inline\": true\n", escaped_name));
+                }
+            } else {
+                // Windows 小狼毫 (Weasel)：
+                // 1) 与全局 style/inline_preedit 一致时不写冗余键，直接继承全局设置；
+                // 2) 当全局 style/inline_preedit 为 false 时，绝不写入 app_options/*/inline_preedit: true，
+                //    否则小狼毫 TSF 不会在光标处渲染、而候选框又以为已行内渲染而隐藏顶部拼音，导致两处都不显示字母！
+                if !app.inline_preedit && config.style.inline_preedit {
+                    weasel_yaml.push_str(&format!("  \"app_options/{}/inline_preedit\": false\n", escaped_name));
+                }
+            }
         }
     }
 
-    // 保存配色方案：包括所有用户新增的自定义皮肤方案，以及被微调修改过的预设皮肤方案
+    // 保存配色方案：包括所有用户新增的自定义皮肤方案、被微调修改过的预设皮肤方案，
+    // 以及在 macOS 鼠须管下当前正在使用的浅色/深色皮肤定义（确保 squirrel.custom.yaml 自包含，绝不因系统切深色或原生未内置而回退黑白）
     let default_schemes = load_preset_color_schemes(user_dir);
     let mut schemes_to_save: Vec<&ColorSchemeItem> = Vec::new();
 
     for s in &config.preset_schemes {
         let is_custom = !default_schemes.iter().any(|d| d.id == s.id);
         let is_modified = is_scheme_modified(s, &default_schemes);
-        if is_custom || is_modified {
+        let is_active_on_macos = is_macos
+            && (s.id == config.style.color_scheme
+                || effective_dark_scheme.as_deref() == Some(s.id.as_str()));
+        if is_custom || is_modified || is_active_on_macos {
             if !schemes_to_save.iter().any(|existing| existing.id == s.id) {
                 schemes_to_save.push(s);
             }
@@ -4507,9 +4611,6 @@ pub fn save_unified_config(user_dir: &str, config: UnifiedFullConfig) -> Result<
             weasel_yaml.push_str(&format!("  \"preset_color_schemes/{}/comment_text_color\": {}\n", sid, to_weasel_hex_formatted(&curr.comment_text_color, fmt)));
         }
     }
-
-    let is_linux = cfg!(target_os = "linux") || user_dir.contains("fcitx5") || user_dir.contains("ibus");
-    let is_macos = cfg!(target_os = "macos") || user_dir.contains("Library/Rime");
 
     if is_macos {
         validate_yaml(&weasel_yaml, "squirrel.custom.yaml")?;
@@ -4981,6 +5082,9 @@ pub fn save_unified_config(user_dir: &str, config: UnifiedFullConfig) -> Result<
             }
             append_switch_resets(&mut rime_ice_yaml, &resets);
 
+            // 动态词频调整与用户词典学习
+            rime_ice_yaml.push_str(&format!("  \"translator/enable_user_dict\": {}\n", config.rime_ice_toggles.enable_user_dict));
+
             // 词典释义滤镜与候选词拼音互斥处理
             if config.rime_ice_toggles.spelling_hints {
                 rime_ice_yaml.push_str("  \"translator/spelling_hints\": 8\n");
@@ -5101,6 +5205,7 @@ pub fn save_unified_config(user_dir: &str, config: UnifiedFullConfig) -> Result<
             }
             append_switch_resets(&mut frost_yaml, &resets);
 
+            frost_yaml.push_str(&format!("  \"translator/enable_user_dict\": {}\n", config.rime_ice_toggles.enable_user_dict));
             if config.rime_ice_toggles.spelling_hints {
                 frost_yaml.push_str("  \"translator/spelling_hints\": 8\n");
                 frost_yaml.push_str("  \"translator/always_show_comments\": true\n");
@@ -5162,6 +5267,7 @@ pub fn save_unified_config(user_dir: &str, config: UnifiedFullConfig) -> Result<
             }
             append_switch_resets(&mut mint_yaml, &resets);
 
+            mint_yaml.push_str(&format!("  \"translator/enable_user_dict\": {}\n", config.rime_ice_toggles.enable_user_dict));
             if mint_tone_on {
                 mint_yaml.push_str("  \"translator/spelling_hints\": 8\n");
                 mint_yaml.push_str("  \"translator/always_show_comments\": true\n");
@@ -5250,6 +5356,7 @@ pub fn save_unified_config(user_dir: &str, config: UnifiedFullConfig) -> Result<
             }
             append_switch_resets(&mut wx_yaml, &resets);
 
+            wx_yaml.push_str(&format!("  \"translator/enable_user_dict\": {}\n", config.rime_ice_toggles.enable_user_dict));
             if config.rime_ice_toggles.spelling_hints {
                 wx_yaml.push_str("  \"translator/spelling_hints\": 30\n");
                 wx_yaml.push_str("  \"translator/always_show_comments\": true\n");
@@ -5300,6 +5407,7 @@ pub fn save_unified_config(user_dir: &str, config: UnifiedFullConfig) -> Result<
             other_yaml.push_str(&format!("# RimeTune 生成的方案定制补丁: {}\n", s.name));
             other_yaml.push_str("patch:\n");
             other_yaml.push_str(&format!("  \"menu/page_size\": {}\n", config.style.page_size));
+            other_yaml.push_str(&format!("  \"translator/enable_user_dict\": {}\n", config.rime_ice_toggles.enable_user_dict));
             other_yaml.push_str(&format!(
                 "  \"translator/spelling_hints\": {}\n",
                 if config.rime_ice_toggles.spelling_hints { 8 } else { 0 }
