@@ -4577,6 +4577,10 @@ pub fn save_unified_config(user_dir: &str, config: UnifiedFullConfig) -> Result<
             let fmt = if is_macos { Some("abgr") } else { curr.color_format.as_deref() };
             weasel_yaml.push_str(&format!("  \"preset_color_schemes/{}/name\": \"{}\"\n", sid, yaml_escape_str(&curr.name)));
             weasel_yaml.push_str(&format!("  \"preset_color_schemes/{}/author\": \"{}\"\n", sid, yaml_escape_str(&curr.author)));
+            if is_macos {
+                // 强制使用标准 sRGB 色彩空间，避免 macOS 广色域 P3 或虚拟机色彩配置导致绿色/高饱和色发亮发嫩
+                weasel_yaml.push_str(&format!("  \"preset_color_schemes/{}/color_space\": srgb\n", sid));
+            }
             if let Some(f) = fmt {
                 if f.to_ascii_lowercase() != "abgr" {
                     weasel_yaml.push_str(&format!("  \"preset_color_schemes/{}/color_format\": {}\n", sid, f));

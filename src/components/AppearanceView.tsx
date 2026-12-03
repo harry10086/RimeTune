@@ -52,6 +52,7 @@ export const AppearanceView: React.FC<AppearanceViewProps> = ({
   const [showFontPicker, setShowFontPicker] = useState(false);
   const [resetToast, setResetToast] = useState(false);
   const [successToast, setSuccessToast] = useState<string | null>(null);
+  const [confirmingDeleteId, setConfirmingDeleteId] = useState<string | null>(null);
 
   // 皮肤导出与测试输入框状态
   const [showExportModal, setShowExportModal] = useState(false);
@@ -179,15 +180,18 @@ export const AppearanceView: React.FC<AppearanceViewProps> = ({
     return !defaultSchemes.some((s) => s.id === currentScheme.id);
   }, [currentScheme?.id, defaultSchemes]);
 
-  // 删除当前选中的自定义皮肤（仅限用户自行添加/导入的皮肤，原始自带皮肤不可删除）
+  // 删除当前选中的自定义皮肤（采用组件内二次点击确认，兼容 macOS WKWebView 不支持 window.confirm 的特性）
   const handleDeleteCustomScheme = () => {
     if (!isCustomScheme || !onSchemeDelete) return;
-    if (window.confirm(`确定要删除自定义皮肤「${currentScheme.name}」吗？\n删除后点击右上角【保存并部署】即可从配置文件中彻底移除。`)) {
-      const deletedName = currentScheme.name;
-      onSchemeDelete(currentScheme.id);
-      setSuccessToast(`已删除自定义皮肤「${deletedName}」，点击右上角【保存并部署】立即生效`);
-      setTimeout(() => setSuccessToast(null), 4000);
+    if (confirmingDeleteId !== currentScheme.id) {
+      setConfirmingDeleteId(currentScheme.id);
+      return;
     }
+    const deletedName = currentScheme.name;
+    setConfirmingDeleteId(null);
+    onSchemeDelete(currentScheme.id);
+    setSuccessToast(`已删除自定义皮肤「${deletedName}」，点击右上角【保存并部署】立即生效`);
+    setTimeout(() => setSuccessToast(null), 4000);
   };
 
   // 恢复默认颜色
@@ -498,28 +502,71 @@ hilited_candidate_label_color: 0xFFD9F99D`;
               </label>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                 {isCustomScheme && onSchemeDelete && (
-                  <button
-                    type="button"
-                    onClick={handleDeleteCustomScheme}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: '5px',
-                      padding: '4px 10px',
-                      borderRadius: '6px',
-                      fontSize: '12px',
-                      fontWeight: 600,
-                      backgroundColor: 'rgba(239, 68, 68, 0.12)',
-                      color: '#f87171',
-                      border: '1px solid rgba(239, 68, 68, 0.35)',
-                      cursor: 'pointer',
-                      transition: 'all 0.2s',
-                    }}
-                    title={`删除自定义皮肤「${currentScheme.name}」（仅自定义皮肤支持删除）`}
-                  >
-                    <Trash2 size={14} />
-                    <span>删除此皮肤</span>
-                  </button>
+                  confirmingDeleteId === currentScheme.id ? (
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                      <button
+                        type="button"
+                        onClick={handleDeleteCustomScheme}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '4px',
+                          padding: '4px 10px',
+                          borderRadius: '6px',
+                          fontSize: '12px',
+                          fontWeight: 700,
+                          backgroundColor: '#ef4444',
+                          color: '#ffffff',
+                          border: '1px solid #dc2626',
+                          cursor: 'pointer',
+                          transition: 'all 0.2s',
+                        }}
+                        title={`再次点击确认删除自定义皮肤「${currentScheme.name}」`}
+                      >
+                        <Trash2 size={13} />
+                        <span>确认删除？</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmingDeleteId(null)}
+                        style={{
+                          padding: '4px 8px',
+                          borderRadius: '6px',
+                          fontSize: '12px',
+                          fontWeight: 600,
+                          backgroundColor: 'var(--bg-tertiary)',
+                          color: 'var(--text-muted)',
+                          border: '1px solid var(--border)',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        取消
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={handleDeleteCustomScheme}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '5px',
+                        padding: '4px 10px',
+                        borderRadius: '6px',
+                        fontSize: '12px',
+                        fontWeight: 600,
+                        backgroundColor: 'rgba(239, 68, 68, 0.12)',
+                        color: '#f87171',
+                        border: '1px solid rgba(239, 68, 68, 0.35)',
+                        cursor: 'pointer',
+                        transition: 'all 0.2s',
+                      }}
+                      title={`删除自定义皮肤「${currentScheme.name}」（仅自定义皮肤支持删除）`}
+                    >
+                      <Trash2 size={14} />
+                      <span>删除此皮肤</span>
+                    </button>
+                  )
                 )}
                 <button
                   type="button"
@@ -574,7 +621,10 @@ hilited_candidate_label_color: 0xFFD9F99D`;
             </div>
             <select
               value={styleConfig.color_scheme}
-              onChange={(e) => updateStyle({ color_scheme: e.target.value, color_scheme_dark: e.target.value })}
+              onChange={(e) => {
+                setConfirmingDeleteId(null);
+                updateStyle({ color_scheme: e.target.value, color_scheme_dark: e.target.value });
+              }}
               style={{
                 width: '100%',
                 padding: '10px 14px',
