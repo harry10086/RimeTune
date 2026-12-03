@@ -290,4 +290,4 @@ RimeTune/
 
 完整的历史版本更新记录与修复详情已独立归档至 **[CHANGELOG.md](./CHANGELOG.md)**。
 
-> 最新版本 **v0.3.5** 包含：新增「动态词频调整 (`enable_user_dict`)」开关、macOS 鼠须管应用自动探测与全量扫描、修复 macOS 皮肤暗色回退黑白与字体选择栏重叠、修复 Windows/macOS 行内预编辑冲突等。详情请查看 [CHANGELOG.md](./CHANGELOG.md)。
+> 最新版本 **v0.3.5** 包含：新增「动态词频调整 (`enable_user_dict`)」开关与「自定义皮肤手动删除」、macOS 鼠须管应用自动探测与全量扫描、修复 macOS 皮肤红蓝反转/暗色回退黑白与字体选择栏重叠、修复 Windows/macOS 行内预编辑冲突等。详情请查看 [CHANGELOG.md](./CHANGELOG.md)。

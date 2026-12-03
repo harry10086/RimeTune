@@ -770,6 +770,25 @@ export function App() {
                   env={env}
                   onChange={(newStyle) => setConfig((prev) => prev ? { ...prev, style: newStyle } : prev)}
                   onSchemeChange={handleSchemeChange}
+                  onSchemeDelete={(schemeId: string) => {
+                    setConfig((prev) => {
+                      if (!prev) return prev;
+                      const remaining = prev.preset_schemes.filter((s) => s.id !== schemeId);
+                      const fallbackId = defaultSchemes[0]?.id || remaining[0]?.id || 'aqua';
+                      const nextStyle = { ...prev.style };
+                      if (nextStyle.color_scheme === schemeId) {
+                        nextStyle.color_scheme = fallbackId;
+                      }
+                      if (nextStyle.color_scheme_dark === schemeId) {
+                        nextStyle.color_scheme_dark = nextStyle.color_scheme;
+                      }
+                      return {
+                        ...prev,
+                        style: nextStyle,
+                        preset_schemes: remaining,
+                      };
+                    });
+                  }}
                 />
               )}
 

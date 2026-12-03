@@ -22,6 +22,7 @@ import {
   Sparkles,
   Download,
   Copy,
+  Trash2,
 } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
 
@@ -33,6 +34,7 @@ interface AppearanceViewProps {
   env?: EnvironmentStatus | null;
   onChange: (newStyle: WeaselStyleConfig) => void;
   onSchemeChange: (updatedScheme: ColorSchemeItem) => void;
+  onSchemeDelete?: (schemeId: string) => void;
 }
 
 export const AppearanceView: React.FC<AppearanceViewProps> = ({
@@ -43,6 +45,7 @@ export const AppearanceView: React.FC<AppearanceViewProps> = ({
   env,
   onChange,
   onSchemeChange,
+  onSchemeDelete,
 }) => {
   const [systemFonts, setSystemFonts] = useState<string[]>([]);
   const [fontSearch, setFontSearch] = useState('');
@@ -170,6 +173,22 @@ export const AppearanceView: React.FC<AppearanceViewProps> = ({
       eq(currentScheme.comment_text_color, def.comment_text_color)
     );
   }, [currentScheme, defaultSchemes]);
+
+  const isCustomScheme = useMemo(() => {
+    if (!currentScheme?.id || defaultSchemes.length === 0) return false;
+    return !defaultSchemes.some((s) => s.id === currentScheme.id);
+  }, [currentScheme?.id, defaultSchemes]);
+
+  // 删除当前选中的自定义皮肤（仅限用户自行添加/导入的皮肤，原始自带皮肤不可删除）
+  const handleDeleteCustomScheme = () => {
+    if (!isCustomScheme || !onSchemeDelete) return;
+    if (window.confirm(`确定要删除自定义皮肤「${currentScheme.name}」吗？\n删除后点击右上角【保存并部署】即可从配置文件中彻底移除。`)) {
+      const deletedName = currentScheme.name;
+      onSchemeDelete(currentScheme.id);
+      setSuccessToast(`已删除自定义皮肤「${deletedName}」，点击右上角【保存并部署】立即生效`);
+      setTimeout(() => setSuccessToast(null), 4000);
+    }
+  };
 
   // 恢复默认颜色
   const handleResetColors = () => {
@@ -477,7 +496,31 @@ hilited_candidate_label_color: 0xFFD9F99D`;
               <label style={{ fontSize: '13px', color: 'var(--text-muted)', fontWeight: 600 }}>
                 选择基础皮肤方案
               </label>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                {isCustomScheme && onSchemeDelete && (
+                  <button
+                    type="button"
+                    onClick={handleDeleteCustomScheme}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '5px',
+                      padding: '4px 10px',
+                      borderRadius: '6px',
+                      fontSize: '12px',
+                      fontWeight: 600,
+                      backgroundColor: 'rgba(239, 68, 68, 0.12)',
+                      color: '#f87171',
+                      border: '1px solid rgba(239, 68, 68, 0.35)',
+                      cursor: 'pointer',
+                      transition: 'all 0.2s',
+                    }}
+                    title={`删除自定义皮肤「${currentScheme.name}」（仅自定义皮肤支持删除）`}
+                  >
+                    <Trash2 size={14} />
+                    <span>删除此皮肤</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={handleOpenExportModal}
@@ -543,11 +586,14 @@ hilited_candidate_label_color: 0xFFD9F99D`;
                 outline: 'none',
               }}
             >
-              {presetSchemes.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name} ({s.author || 'Rime'})
-                </option>
-              ))}
+              {presetSchemes.map((s) => {
+                const isCustom = defaultSchemes.length > 0 && !defaultSchemes.some((d) => d.id === s.id);
+                return (
+                  <option key={s.id} value={s.id}>
+                    {isCustom ? `[自定义] ${s.name}` : s.name} ({s.author || 'Rime'})
+                  </option>
+                );
+              })}
             </select>
           </div>
 

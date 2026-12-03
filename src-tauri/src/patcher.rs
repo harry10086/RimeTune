@@ -4572,7 +4572,9 @@ pub fn save_unified_config(user_dir: &str, config: UnifiedFullConfig) -> Result<
         weasel_yaml.push_str("\n  # 配色方案定义（用户自定义皮肤与调色覆写）\n");
         for curr in schemes_to_save {
             let sid = yaml_escape_str(&curr.id);
-            let fmt = curr.color_format.as_deref();
+            // macOS 鼠须管 (Squirrel) 原生严格按 ABGR (0xBBGGRR / 0xAABBGGRR) 解析色值，
+            // 不支持小狼毫专属的 color_format: argb / rgba，因此 macOS 下强制转换为标准 ABGR 输出，避免红蓝反转！
+            let fmt = if is_macos { Some("abgr") } else { curr.color_format.as_deref() };
             weasel_yaml.push_str(&format!("  \"preset_color_schemes/{}/name\": \"{}\"\n", sid, yaml_escape_str(&curr.name)));
             weasel_yaml.push_str(&format!("  \"preset_color_schemes/{}/author\": \"{}\"\n", sid, yaml_escape_str(&curr.author)));
             if let Some(f) = fmt {
