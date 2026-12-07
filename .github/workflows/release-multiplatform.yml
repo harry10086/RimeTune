@@ -227,6 +227,7 @@ jobs:
             - **全新「方案下载与更新」中心**：内置 5 大主流开源拼音方案（雾凇 Harry 版/官方原版、万象 Base/Lite/Pure/Pro + 9 种辅助码、薄荷、白霜）、**万象 LTS & Qwen3-14B 双语言模型** 与 **29 份按需扩展词库**（Qwen3-14B 6 份校准词库 + 白霜 23 份分类细胞词库）；支持单卡检查更新、5 分钟 API 缓存、403 限流兜底、GitHub 镜像加速、一键卸载与「干净切换」；
             - **语言模型推荐长度自适应 & 中英互译开关**：切换至 Qwen3-14B 等轻量模型自动推荐 `5 / 2`、万象模型对齐 `6 / 3`，并补齐白霜/万象「中英互译模式 (`chinese_english`)」可视化开关；
             - **修复 macOS 鼠须管候选词横排设置无效**：同步写入新版鼠须管（0.16 / 1.0+）原生的 `style/candidate_list_layout: linear / stacked`；
+            - **方案选单快捷键支持全部清空（不设置）**：解除非空限制并新增「清空全部（不设置）」，向 `default.custom.yaml` 规范写入 `"switcher/hotkeys": []`；
             - **跨平台网络栈与文件覆盖安全加固**：改用纯 Rust `rustls-tls` 消除 Linux AppImage / ARM64 OpenSSL 依赖风险；Windows 下解压/卸载前静默暂停并由 RAII 守卫拉起 `WeaselServer.exe` 彻底避免 `os error 1224`，三端统一原子文件替换并严密保护用户 `*.custom.yaml` 与词库数据。
 
             > 📖 查看完整历史版本更新日志：[CHANGELOG.md](https://github.com/${{ github.repository }}/blob/main/CHANGELOG.md)

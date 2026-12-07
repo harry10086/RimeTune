@@ -18,6 +18,8 @@
 ### 🐛 问题修复与跨平台优化
 * **彻底修复 macOS 鼠须管（Squirrel 0.16 / 1.0+）候选词横排设置无效的问题**：
   - 新版鼠须管已废弃 `style/horizontal`，改用 `style/candidate_list_layout`（`linear` 横排 / `stacked` 竖排）；现已在写入 `squirrel.custom.yaml` 时同步输出 `style/candidate_list_layout`，读取时双向兼容。
+* **方案选单快捷键（`switcher/hotkeys`）支持全部删除 / 不设置任何快捷键**：
+  - 解除前后端在快捷键列表为空时强制回退默认快捷键的限制，新增「清空全部（不设置）」按钮，后端向 `default.custom.yaml` 规范写入 `"switcher/hotkeys": []` 并持久保留空列表状态。
 * **全平台网络栈与文件覆盖安全加固**：
   - 网络客户端采用纯 Rust `rustls-tls` 替代 `native-tls`，消除 Linux `.AppImage` 跨发行版 OpenSSL ABI 依赖与 ARM64 交叉构建风险；
   - Windows 下覆盖/卸载前通过 `#[cfg(windows)]` 静默暂停 `WeaselServer.exe`（附带 RAII 恢复守卫），结合原子临时文件替换（`replace_file_safely`）彻底避免 `os error 1224` 内存映射占用报错，部署后自动拉起刷新会话；macOS / Linux 自动走原生部署重载流程。

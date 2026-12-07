@@ -4015,6 +4015,7 @@ pub fn load_unified_config(user_dir: &str) -> UnifiedFullConfig {
 
     // 2. 读取 default.custom.yaml 真实方案及按键
     let schemas = scan_actual_installed_schemas(user_dir);
+    let mut switcher_hotkeys_customized = false;
     let default_custom = u_path.join("default.custom.yaml");
     if default_custom.exists() {
         if let Ok(c) = fs::read_to_string(&default_custom) {
@@ -4046,9 +4047,9 @@ pub fn load_unified_config(user_dir: &str) -> UnifiedFullConfig {
                                 }
                             }
                             list.retain(|k| k != "Control+asciitilde" && k != "Control+Shift+asciitilde");
-                            if !list.is_empty() {
-                                key_bindings.switcher_hotkeys = list;
-                            }
+                            // 允许用户显式设置 switcher/hotkeys: []（一个都不设置），保留空数组不回退默认值
+                            key_bindings.switcher_hotkeys = list;
+                            switcher_hotkeys_customized = true;
                         }
                     }
 
@@ -4132,7 +4133,7 @@ pub fn load_unified_config(user_dir: &str) -> UnifiedFullConfig {
 
     // 若未在 default.custom.yaml 中定制，尝试读取 default.yaml 默认的 switcher/hotkeys
     let default_yaml_file = u_path.join("default.yaml");
-    if default_yaml_file.exists() && key_bindings.switcher_hotkeys == default_switcher_hotkeys() {
+    if !switcher_hotkeys_customized && default_yaml_file.exists() && key_bindings.switcher_hotkeys == default_switcher_hotkeys() {
         if let Ok(c) = fs::read_to_string(&default_yaml_file) {
             if let Ok(val) = serde_yaml::from_str::<serde_yaml::Value>(&c) {
                 if let Some(hk) = val.get("switcher").and_then(|s| s.get("hotkeys")).and_then(|h| h.as_sequence()) {
@@ -4857,8 +4858,11 @@ pub fn save_unified_config(user_dir: &str, config: UnifiedFullConfig) -> Result<
         ""
     };
 
-    if !config.key_bindings.switcher_hotkeys.is_empty() {
-        default_yaml.push_str("\n  # 方案选单切换快捷键 (switcher/hotkeys)\n");
+    default_yaml.push_str("\n  # 方案选单切换快捷键 (switcher/hotkeys)\n");
+    if config.key_bindings.switcher_hotkeys.is_empty() {
+        // 显式写入空数组，覆盖 default.yaml 内置默认快捷键（真正实现不设置任何方案选单热键）
+        default_yaml.push_str("  \"switcher/hotkeys\": []\n");
+    } else {
         default_yaml.push_str("  \"switcher/hotkeys\":\n");
         let mut written = std::collections::HashSet::new();
         for hk in &config.key_bindings.switcher_hotkeys {

@@ -44,7 +44,8 @@ export const KeysView: React.FC<KeysViewProps> = ({
     onKeyBindingsChange({ ...keyBindings, ...partial });
   };
 
-  const currentSwitcherKeys = keyBindings.switcher_hotkeys && keyBindings.switcher_hotkeys.length > 0
+  // 允许方案选单快捷键为空数组（即不设置任何快捷键，防止与日常软件冲突）
+  const currentSwitcherKeys = Array.isArray(keyBindings.switcher_hotkeys)
     ? keyBindings.switcher_hotkeys
     : ['Control+grave', 'F4'];
 
@@ -487,34 +488,71 @@ export const KeysView: React.FC<KeysViewProps> = ({
           }}
         >
           {/* 上半部分：已生效快捷键标签展示 */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-            <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-main)' }}>已生效快捷键：</span>
-            {currentSwitcherKeys.map((hk) => (
-              <span
-                key={hk}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  fontSize: '12px',
-                  padding: '4px 9px',
-                  borderRadius: '6px',
-                  backgroundColor: 'rgba(167, 139, 250, 0.2)',
-                  color: '#c4b5fd',
-                  border: '1px solid rgba(167, 139, 250, 0.4)',
-                }}
-              >
-                <code>{hk}</code>
-                <X
-                  size={13}
-                  style={{ cursor: 'pointer', opacity: 0.8 }}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    handleRemoveHotkey(hk);
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-main)' }}>已生效快捷键：</span>
+              {currentSwitcherKeys.length === 0 ? (
+                <span
+                  style={{
+                    fontSize: '12px',
+                    padding: '4px 10px',
+                    borderRadius: '6px',
+                    backgroundColor: 'rgba(148, 163, 184, 0.14)',
+                    color: 'var(--text-dim)',
+                    border: '1px dashed var(--border)',
                   }}
-                />
-              </span>
-            ))}
+                >
+                  未设置（已禁用方案选单快捷键）
+                </span>
+              ) : (
+                currentSwitcherKeys.map((hk) => (
+                  <span
+                    key={hk}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      fontSize: '12px',
+                      padding: '4px 9px',
+                      borderRadius: '6px',
+                      backgroundColor: 'rgba(167, 139, 250, 0.2)',
+                      color: '#c4b5fd',
+                      border: '1px solid rgba(167, 139, 250, 0.4)',
+                    }}
+                  >
+                    <code>{hk}</code>
+                    <X
+                      size={13}
+                      style={{ cursor: 'pointer', opacity: 0.8 }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleRemoveHotkey(hk);
+                      }}
+                    />
+                  </span>
+                ))
+              )}
+            </div>
+            {currentSwitcherKeys.length > 0 && (
+              <button
+                type="button"
+                onClick={() => updateKb({ switcher_hotkeys: [] })}
+                style={{
+                  fontSize: '12px',
+                  fontWeight: 600,
+                  padding: '4px 10px',
+                  borderRadius: '6px',
+                  backgroundColor: 'rgba(239, 68, 68, 0.12)',
+                  color: '#f87171',
+                  border: '1px solid rgba(239, 68, 68, 0.35)',
+                  cursor: 'pointer',
+                  whiteSpace: 'nowrap',
+                }}
+                title="清空所有方案选单快捷键（写入 switcher/hotkeys: []）"
+              >
+                清空全部（不设置）
+              </button>
+            )}
           </div>
 
           {/* 下半部分：交互式实时录制器 */}
