@@ -591,107 +591,118 @@ pub struct UpdateCheckResult {
     pub published_at: String,
 }
 
+fn is_newer_version(current: &str, latest: &str) -> bool {
+    let parse_ver = |v: &str| -> Vec<u32> {
+        v.trim()
+            .trim_start_matches(['v', 'V'])
+            .split('.')
+            .filter_map(|s| {
+                s.split(|c: char| !c.is_ascii_digit())
+                    .next()
+                    .and_then(|n| n.parse::<u32>().ok())
+            })
+            .collect()
+    };
+
+    let curr_parts = parse_ver(current);
+    let latest_parts = parse_ver(latest);
+
+    for i in 0..latest_parts.len().max(curr_parts.len()) {
+        let l = latest_parts.get(i).copied().unwrap_or(0);
+        let c = curr_parts.get(i).copied().unwrap_or(0);
+        if l > c {
+            return true;
+        } else if l < c {
+            return false;
+        }
+    }
+    false
+}
+
 #[tauri::command]
 async fn check_for_updates() -> Result<UpdateCheckResult, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let current_version = env!("CARGO_PKG_VERSION").to_string();
+    let current_version = env!("CARGO_PKG_VERSION").to_string();
+    let api_url = "https://api.github.com/repos/harry10086/RimeTune/releases/latest";
+    let web_latest_url = "https://github.com/harry10086/RimeTune/releases/latest";
 
-        // 访问 GitHub Releases API 获取最新版本
-        let url = "https://api.github.com/repos/harry10086/RimeTune/releases/latest";
-        
-        // 使用原生 HTTP 请求（在 Windows/Linux/macOS 下通用）
-        #[cfg(windows)]
-        let output = {
-            use std::os::windows::process::CommandExt;
-            let mut cmd = std::process::Command::new("powershell");
-            cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW: 静默执行，彻底杜绝黑色控制台窗口闪烁
-            cmd.args([
-                "-NoProfile",
-                "-WindowStyle",
-                "Hidden",
-                "-Command",
-                &format!(
-                    r#"[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; $wc = New-Object Net.WebClient; $wc.Headers.Add('User-Agent', 'RimeTune-App'); try {{ $wc.DownloadString('{}') }} catch {{ '' }}"#,
-                    url
-                ),
-            ])
-            .output()
-            .map_err(|e| format!("检查更新请求失败: {}", e))?
-        };
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(8))
+        .user_agent(format!("RimeTune/{}", current_version))
+        .build()
+        .map_err(|e| format!("初始化网络客户端失败: {}", e))?;
 
-        #[cfg(not(windows))]
-        let output = std::process::Command::new("curl")
-            .args(["-s", "-H", "User-Agent: RimeTune-App", url])
-            .output()
-            .map_err(|e| format!("检查更新请求失败: {}", e))?;
+    // 1. 优先访问 GitHub Releases API（包含更新日志与发布时间）
+    if let Ok(resp) = client
+        .get(api_url)
+        .header("Accept", "application/vnd.github+json")
+        .send()
+        .await
+    {
+        if resp.status().is_success() {
+            if let Ok(json_val) = resp.json::<serde_json::Value>().await {
+                let tag_name = json_val
+                    .get("tag_name")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .trim();
 
-        let body = String::from_utf8_lossy(&output.stdout).trim().to_string();
-        if body.is_empty() || !body.starts_with('{') {
-            return Err("无法连接至 GitHub Releases 服务，请检查网络或稍后重试".to_string());
-        }
+                if !tag_name.is_empty() {
+                    let latest_version = tag_name.trim_start_matches(['v', 'V']).to_string();
+                    let release_url = json_val
+                        .get("html_url")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("https://github.com/harry10086/RimeTune/releases")
+                        .to_string();
+                    let release_notes = json_val
+                        .get("body")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    let published_at = json_val
+                        .get("published_at")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string();
 
-        let json_val: serde_json::Value = serde_json::from_str(&body)
-            .map_err(|e| format!("解析版本信息失败: {}", e))?;
-
-        let tag_name = json_val.get("tag_name")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .trim();
-
-        if tag_name.is_empty() {
-            return Err("未获取到有效的发布版本号".to_string());
-        }
-
-        let latest_version = tag_name.trim_start_matches('v').to_string();
-        let release_url = json_val.get("html_url")
-            .and_then(|v| v.as_str())
-            .unwrap_or("https://github.com/harry10086/RimeTune/releases")
-            .to_string();
-
-        let release_notes = json_val.get("body")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .to_string();
-
-        let published_at = json_val.get("published_at")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .to_string();
-
-        // 简要版本号对比 (major.minor.patch)
-        let parse_ver = |v: &str| -> Vec<u32> {
-            v.split('.')
-                .filter_map(|s| s.split(|c: char| !c.is_ascii_digit()).next().and_then(|n| n.parse::<u32>().ok()))
-                .collect()
-        };
-
-        let curr_parts = parse_ver(&current_version);
-        let latest_parts = parse_ver(&latest_version);
-
-        let mut has_update = false;
-        for i in 0..latest_parts.len().max(curr_parts.len()) {
-            let l = latest_parts.get(i).copied().unwrap_or(0);
-            let c = curr_parts.get(i).copied().unwrap_or(0);
-            if l > c {
-                has_update = true;
-                break;
-            } else if l < c {
-                has_update = false;
-                break;
+                    let has_update = is_newer_version(&current_version, &latest_version);
+                    return Ok(UpdateCheckResult {
+                        current_version,
+                        latest_version,
+                        has_update,
+                        release_notes,
+                        release_url,
+                        published_at,
+                    });
+                }
             }
         }
+    }
 
-        Ok(UpdateCheckResult {
-            current_version,
-            latest_version,
-            has_update,
-            release_notes,
-            release_url,
-            published_at,
-        })
-    })
-    .await
-    .map_err(|e| format!("检查更新任务调度失败: {}", e))?
+    // 2. 回退方案：当 GitHub API 触发匿名限流 (403) 时，通过 releases/latest 重定向解析最新版本号
+    let web_resp = client
+        .get(web_latest_url)
+        .send()
+        .await
+        .map_err(|_| "无法连接至 GitHub Releases 服务，请检查网络或稍后重试".to_string())?;
+
+    let final_url = web_resp.url().as_str().to_string();
+    if let Some((_, tag_part)) = final_url.split_once("/releases/tag/") {
+        let tag_name = tag_part.split(['?', '#', '/']).next().unwrap_or("").trim();
+        if !tag_name.is_empty() {
+            let latest_version = tag_name.trim_start_matches(['v', 'V']).to_string();
+            let has_update = is_newer_version(&current_version, &latest_version);
+            return Ok(UpdateCheckResult {
+                current_version,
+                latest_version,
+                has_update,
+                release_notes: String::new(),
+                release_url: final_url,
+                published_at: String::new(),
+            });
+        }
+    }
+
+    Err("无法连接至 GitHub Releases 服务，请检查网络或稍后重试".to_string())
 }
 
 #[cfg(target_os = "linux")]

@@ -65,8 +65,10 @@ export function App() {
   const [lastDeployResult, setLastDeployResult] = useState<DeployResult | null>(null);
 
   // 检查更新状态
+  const IGNORED_UPDATE_KEY = 'rimetune_ignored_update_version';
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateModalData, setUpdateModalData] = useState<UpdateCheckResult | null>(null);
+  const [availableUpdate, setAvailableUpdate] = useState<UpdateCheckResult | null>(null);
 
   // 主题模式管理 (暗黑 / 亮色)
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
@@ -98,6 +100,11 @@ export function App() {
     setCheckingUpdate(true);
     try {
       const res = await invoke<UpdateCheckResult>('check_for_updates');
+      if (res.has_update) {
+        setAvailableUpdate(res);
+      } else {
+        setAvailableUpdate(null);
+      }
       setUpdateModalData(res);
     } catch (err: any) {
       showToast(typeof err === 'string' ? err : '检查更新失败，请检查网络连接', 'error');
@@ -105,6 +112,29 @@ export function App() {
       setCheckingUpdate(false);
     }
   };
+
+  // 启动时静默自动检查新版本（延迟 1.5 秒避免阻塞首屏加载）
+  useEffect(() => {
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await invoke<UpdateCheckResult>('check_for_updates');
+        if (cancelled || !res.has_update) return;
+        setAvailableUpdate(res);
+        const ignoredVersion = localStorage.getItem(IGNORED_UPDATE_KEY);
+        if (ignoredVersion !== res.latest_version) {
+          setUpdateModalData(res);
+        }
+      } catch {
+        // 离线或网络异常时静默忽略，不弹出错误提示打扰用户
+      }
+    }, 1500);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, []);
 
   const showToast = (text: string, type: 'success' | 'error' = 'success') => {
     setToastMessage({ text, type });
@@ -621,7 +651,13 @@ export function App() {
 
           <button
             type="button"
-            onClick={handleCheckUpdate}
+            onClick={() => {
+              if (availableUpdate?.has_update) {
+                setUpdateModalData(availableUpdate);
+              } else {
+                handleCheckUpdate();
+              }
+            }}
             disabled={checkingUpdate}
             style={{
               display: 'flex',
@@ -631,9 +667,9 @@ export function App() {
               width: '100%',
               padding: '8px 12px',
               borderRadius: '8px',
-              backgroundColor: 'var(--bg-tertiary)',
-              border: '1px solid var(--border)',
-              color: 'var(--text-main)',
+              backgroundColor: availableUpdate?.has_update ? 'rgba(56, 189, 248, 0.14)' : 'var(--bg-tertiary)',
+              border: availableUpdate?.has_update ? '1px solid rgba(56, 189, 248, 0.5)' : '1px solid var(--border)',
+              color: availableUpdate?.has_update ? 'var(--accent)' : 'var(--text-main)',
               fontSize: '12px',
               fontWeight: 600,
               cursor: checkingUpdate ? 'not-allowed' : 'pointer',
@@ -642,7 +678,24 @@ export function App() {
             }}
           >
             <ArrowUpCircle size={14} color="var(--accent)" />
-            <span>{checkingUpdate ? '正在检查更新...' : '检查软件更新'}</span>
+            <span>
+              {checkingUpdate
+                ? '正在检查更新...'
+                : availableUpdate?.has_update
+                  ? `发现新版本 v${availableUpdate.latest_version}`
+                  : '检查软件更新'}
+            </span>
+            {availableUpdate?.has_update && (
+              <span
+                style={{
+                  width: '7px',
+                  height: '7px',
+                  borderRadius: '50%',
+                  backgroundColor: '#f43f5e',
+                  flexShrink: 0,
+                }}
+              />
+            )}
           </button>
         </div>
       </aside>
@@ -1096,48 +1149,74 @@ export function App() {
             )}
 
             {/* 操作按钮栏 */}
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '10px', marginTop: '4px' }}>
-              <button
-                type="button"
-                onClick={() => setUpdateModalData(null)}
-                style={{
-                  padding: '8px 16px',
-                  borderRadius: '8px',
-                  backgroundColor: 'var(--bg-tertiary)',
-                  border: '1px solid var(--border)',
-                  color: 'var(--text-main)',
-                  fontSize: '13px',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                }}
-              >
-                关闭
-              </button>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', marginTop: '4px' }}>
+              <div>
+                {updateModalData.has_update && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      localStorage.setItem(IGNORED_UPDATE_KEY, updateModalData.latest_version);
+                      setUpdateModalData(null);
+                      showToast(`已暂不自动提醒 v${updateModalData.latest_version}，后续仍可从左下角查看`, 'success');
+                    }}
+                    style={{
+                      padding: '8px 10px',
+                      borderRadius: '8px',
+                      backgroundColor: 'transparent',
+                      border: 'none',
+                      color: 'var(--text-muted)',
+                      fontSize: '12px',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    暂不提醒此版本
+                  </button>
+                )}
+              </div>
 
-              <button
-                type="button"
-                onClick={() => {
-                  openExternalUrl(updateModalData.release_url);
-                  setUpdateModalData(null);
-                }}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  padding: '8px 18px',
-                  borderRadius: '8px',
-                  backgroundColor: 'var(--accent)',
-                  border: 'none',
-                  color: '#ffffff',
-                  fontSize: '13px',
-                  fontWeight: 600,
-                  cursor: 'pointer',
-                  boxShadow: '0 4px 12px rgba(56, 189, 248, 0.3)',
-                }}
-              >
-                <span>{updateModalData.has_update ? '前往 GitHub 下载更新' : '访问 GitHub Release 页面'}</span>
-                <ExternalLink size={14} />
-              </button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <button
+                  type="button"
+                  onClick={() => setUpdateModalData(null)}
+                  style={{
+                    padding: '8px 16px',
+                    borderRadius: '8px',
+                    backgroundColor: 'var(--bg-tertiary)',
+                    border: '1px solid var(--border)',
+                    color: 'var(--text-main)',
+                    fontSize: '13px',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                  }}
+                >
+                  {updateModalData.has_update ? '稍后再说' : '关闭'}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    openExternalUrl(updateModalData.release_url);
+                    setUpdateModalData(null);
+                  }}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    padding: '8px 18px',
+                    borderRadius: '8px',
+                    backgroundColor: 'var(--accent)',
+                    border: 'none',
+                    color: '#ffffff',
+                    fontSize: '13px',
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                    boxShadow: '0 4px 12px rgba(56, 189, 248, 0.3)',
+                  }}
+                >
+                  <span>{updateModalData.has_update ? '前往 GitHub 下载更新' : '访问 GitHub Release 页面'}</span>
+                  <ExternalLink size={14} />
+                </button>
+              </div>
             </div>
           </div>
         </div>

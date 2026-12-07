@@ -14,6 +14,9 @@
   - **智能更新检测与限流保护**：独立追踪各变体版本（`variant_versions`），已安装项支持先「检查更新」再决定下载、单卡定向请求、5 分钟内存缓存及 `releases/latest` 403 限流兜底，内置直连与多 GitHub 镜像加速；
   - **精确文件追踪、一键卸载与「干净切换」**：安装/卸载前自动创建快照备份，采用 `rimetune_installed_schemas.json`（兼容读取旧 `weaseltune_installed_schemas.json`），严密保护全平台用户自定义文件（`*.custom.yaml`、`custom_phrase*.txt`、`fcitx5.yaml`、`installation.yaml`、`user.yaml`、`*.userdb/`、`sync/`、`rimetune_backups/`）。
 * **补齐白霜拼音与万象拼音「中英互译模式 (`chinese_english`)」开关卡片**：在「拼音方案与词库」中提供可视化开关，并与「候选词旁显示拼音」自动互斥联动。
+* **启动自动检查版本更新与新版本提醒**：
+  - 应用启动后自动在后台静默检查 GitHub Releases 最新版本（离线或网络异常时不打扰），发现新版本时立即弹窗提示更新内容，并在左下角高亮显示 `发现新版本` 红点徽标，支持「暂不提醒此版本」；
+  - 底层更新检测升级为纯 Rust `reqwest`（`rustls-tls`）并支持 GitHub API 403 限流时的 `releases/latest` 重定向兜底解析。
 
 ### 🐛 问题修复与跨平台优化
 * **彻底修复 macOS 鼠须管（Squirrel 0.16 / 1.0+）候选词横排设置无效的问题**：
