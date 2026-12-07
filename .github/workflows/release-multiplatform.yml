@@ -224,13 +224,10 @@ jobs:
             ---
 
             ### 🚀 本版本更新摘要 (${{ github.ref_name }})
-            - **新增「动态词频调整 (`translator/enable_user_dict`)」通用开关**：支持一键切换动态调频（自动学习并置顶常用词）与固定词频（锁定词库原始静态排序），覆盖雾凇、白霜、薄荷、万象、朙月等全系列拼音方案；
-            - **新增「自定义皮肤手动删除」功能**：下拉列表自动标识 `[自定义]` 皮肤并支持带确认的安全删除与默认回退，原始自带皮肤受保护不被误删；
-            - **macOS 鼠须管应用自动探测与全量扫描**：通过免权限弹窗的 `lsappinfo` 实时抓取运行中前台应用及 Bundle ID，并自动扫描 `/Applications` 等目录中的 `.app` 提供自动补全与终端查 ID 指南；
-            - **彻底修复 macOS 鼠须管皮肤色值红蓝反转（如搜狗红变蓝）与暗色回退黑白问题**：macOS 下写入 `squirrel.custom.yaml` 时强制将色值统一转换为鼠须管原生 `ABGR` (`0xBBGGRR`) 格式，同时自动同步 `style/color_scheme_dark` 并内嵌当前激活皮肤的完整配色定义；
-            - **修复 macOS 系统字体选择栏文字重叠看不清的问题**：重构 WKWebView 滚动与固定行高网格布局，并净化 macOS 字体目录扫描（过滤子目录、隐藏字体及符号/Emoji 干扰项）；
-            - **修复 Windows 11 & macOS 专属应用规则导致行内预编辑异常（拼音跑到候选框顶部或两边都不显示）**：未显式配置的应用自动继承全局 `style.inline_preedit`，避免小狼毫 TSF 与候选框脱节，并在 macOS 上改用鼠须管原生 `no_inline` / `inline`；
-            - **交互细节优化**：移除「应用专属规则」页内重复的「保存并部署」按钮，统一使用顶栏部署入口。
+            - **全新「方案下载与更新」中心**：内置 5 大主流开源拼音方案（雾凇 Harry 版/官方原版、万象 Base/Lite/Pure/Pro + 9 种辅助码、薄荷、白霜）、**万象 LTS & Qwen3-14B 双语言模型** 与 **29 份按需扩展词库**（Qwen3-14B 6 份校准词库 + 白霜 23 份分类细胞词库）；支持单卡检查更新、5 分钟 API 缓存、403 限流兜底、GitHub 镜像加速、一键卸载与「干净切换」；
+            - **语言模型推荐长度自适应 & 中英互译开关**：切换至 Qwen3-14B 等轻量模型自动推荐 `5 / 2`、万象模型对齐 `6 / 3`，并补齐白霜/万象「中英互译模式 (`chinese_english`)」可视化开关；
+            - **修复 macOS 鼠须管候选词横排设置无效**：同步写入新版鼠须管（0.16 / 1.0+）原生的 `style/candidate_list_layout: linear / stacked`；
+            - **跨平台网络栈与文件覆盖安全加固**：改用纯 Rust `rustls-tls` 消除 Linux AppImage / ARM64 OpenSSL 依赖风险；Windows 下解压/卸载前静默暂停并由 RAII 守卫拉起 `WeaselServer.exe` 彻底避免 `os error 1224`，三端统一原子文件替换并严密保护用户 `*.custom.yaml` 与词库数据。
 
             > 📖 查看完整历史版本更新日志：[CHANGELOG.md](https://github.com/${{ github.repository }}/blob/main/CHANGELOG.md)
 

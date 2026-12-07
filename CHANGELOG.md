@@ -4,6 +4,26 @@
 
 ---
 
+## v0.3.6
+
+### ✨ 新特性
+* **全新「方案下载与更新」中心（开源拼音方案、语言模型与扩展词库一站式管理）**：
+  - 侧边栏置于「仪表盘」正下方，内置 **5 大主流开源拼音方案**（雾凇 Harry 修改版、雾凇官方原版、万象 Base/Lite/Pure/Pro + 9 种 Pro 辅助码变体、薄荷拼音、白霜拼音），雾凇原版与 Harry 版基于内容指纹精准互斥识别；
+  - **双语言模型按需选装**：集成 **万象 LTS (`wanxiang-lts-zh-hans.gram`)** 与 **Qwen3-14B 轻量语法模型 (`qwen14b-zh-hans.gram`, 自动 Gzip 解压)**，并在语言模型卡片中按所选模型自动适配推荐搭配长度（万象 `6 / 3`，Qwen 等轻量模型 `5 / 2`）；
+  - **29 份按需选装扩展词库**：内置 Qwen3-14B 校准扩展词库（6 份）与白霜拼音分类细胞词库（23 份），下载至 `custom_dicts/` 后自动出现在「拼音方案与词库 &rarr; 自定义外挂词库」中自由勾选挂载；
+  - **智能更新检测与限流保护**：独立追踪各变体版本（`variant_versions`），已安装项支持先「检查更新」再决定下载、单卡定向请求、5 分钟内存缓存及 `releases/latest` 403 限流兜底，内置直连与多 GitHub 镜像加速；
+  - **精确文件追踪、一键卸载与「干净切换」**：安装/卸载前自动创建快照备份，采用 `rimetune_installed_schemas.json`（兼容读取旧 `weaseltune_installed_schemas.json`），严密保护全平台用户自定义文件（`*.custom.yaml`、`custom_phrase*.txt`、`fcitx5.yaml`、`installation.yaml`、`user.yaml`、`*.userdb/`、`sync/`、`rimetune_backups/`）。
+* **补齐白霜拼音与万象拼音「中英互译模式 (`chinese_english`)」开关卡片**：在「拼音方案与词库」中提供可视化开关，并与「候选词旁显示拼音」自动互斥联动。
+
+### 🐛 问题修复与跨平台优化
+* **彻底修复 macOS 鼠须管（Squirrel 0.16 / 1.0+）候选词横排设置无效的问题**：
+  - 新版鼠须管已废弃 `style/horizontal`，改用 `style/candidate_list_layout`（`linear` 横排 / `stacked` 竖排）；现已在写入 `squirrel.custom.yaml` 时同步输出 `style/candidate_list_layout`，读取时双向兼容。
+* **全平台网络栈与文件覆盖安全加固**：
+  - 网络客户端采用纯 Rust `rustls-tls` 替代 `native-tls`，消除 Linux `.AppImage` 跨发行版 OpenSSL ABI 依赖与 ARM64 交叉构建风险；
+  - Windows 下覆盖/卸载前通过 `#[cfg(windows)]` 静默暂停 `WeaselServer.exe`（附带 RAII 恢复守卫），结合原子临时文件替换（`replace_file_safely`）彻底避免 `os error 1224` 内存映射占用报错，部署后自动拉起刷新会话；macOS / Linux 自动走原生部署重载流程。
+
+---
+
 ## v0.3.5
 
 ### ✨ 新特性

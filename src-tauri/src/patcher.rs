@@ -3726,6 +3726,15 @@ pub fn load_unified_config(user_dir: &str) -> UnifiedFullConfig {
                                 "style/horizontal" => {
                                     if let Some(b) = v.as_bool() { style.horizontal = b; }
                                 }
+                                "style/candidate_list_layout" => {
+                                    if let Some(s) = v.as_str() {
+                                        if s.eq_ignore_ascii_case("linear") {
+                                            style.horizontal = true;
+                                        } else if s.eq_ignore_ascii_case("stacked") {
+                                            style.horizontal = false;
+                                        }
+                                    }
+                                }
                                 "style/page_size" => {
                                     if let Some(u) = v.as_u64() { style.page_size = u as u32; }
                                 }
@@ -3835,6 +3844,13 @@ pub fn load_unified_config(user_dir: &str) -> UnifiedFullConfig {
 
                     if let Some(style_obj) = patch.get(&serde_yaml::Value::String("style".to_string())) {
                         if let Some(b) = style_obj.get("horizontal").and_then(|v| v.as_bool()) { style.horizontal = b; }
+                        if let Some(s) = style_obj.get("candidate_list_layout").and_then(|v| v.as_str()) {
+                            if s.eq_ignore_ascii_case("linear") {
+                                style.horizontal = true;
+                            } else if s.eq_ignore_ascii_case("stacked") {
+                                style.horizontal = false;
+                            }
+                        }
                         if let Some(u) = style_obj.get("page_size").and_then(|v| v.as_u64()) { style.page_size = u as u32; }
                         if let Some(s) = style_obj.get("color_scheme").and_then(|v| v.as_str()) { style.color_scheme = s.to_string(); }
                         if let Some(s) = style_obj.get("color_scheme_dark").and_then(|v| v.as_str()) { style.color_scheme_dark = Some(s.to_string()); }
@@ -4463,6 +4479,13 @@ pub fn save_unified_config(user_dir: &str, config: UnifiedFullConfig) -> Result<
     weasel_yaml.push_str("patch:\n");
     weasel_yaml.push_str("  # 外观样式定制\n");
     weasel_yaml.push_str(&format!("  \"style/horizontal\": {}\n", config.style.horizontal));
+    if is_macos {
+        // 新版 macOS 鼠须管 (Squirrel 0.16 / 1.0+) 已废弃 style/horizontal，改用 style/candidate_list_layout (linear=横排, stacked=竖排)
+        weasel_yaml.push_str(&format!(
+            "  \"style/candidate_list_layout\": {}\n",
+            if config.style.horizontal { "linear" } else { "stacked" }
+        ));
+    }
     weasel_yaml.push_str(&format!("  \"style/page_size\": {}\n", config.style.page_size));
     weasel_yaml.push_str(&format!("  \"style/color_scheme\": \"{}\"\n", yaml_escape_str(&config.style.color_scheme)));
     // 在 macOS 鼠须管下，若系统处于深色模式或自动切换外观，会读取 style/color_scheme_dark；

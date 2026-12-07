@@ -4,6 +4,7 @@ pub mod backup;
 pub mod patcher;
 pub mod phrases;
 pub mod sync;
+pub mod schema_store;
 
 use detector::{inspect_environment, EnvironmentStatus};
 use deployer::{trigger_deploy, install_linux_plugins as install_linux_plugins_impl, DeployResult};
@@ -316,6 +317,71 @@ fn delete_custom_dict(user_dir: String, file_name: String) -> Result<(), String>
 #[tauri::command]
 fn parse_color_scheme_yaml(yaml_str: String) -> Result<patcher::ColorSchemeItem, String> {
     patcher::parse_color_scheme_yaml(&yaml_str)
+}
+
+#[tauri::command]
+fn get_schema_store_catalog(user_dir: String) -> Vec<schema_store::SchemaStoreItem> {
+    let actual_dir = if user_dir.trim().is_empty() {
+        inspect_environment().rime_user_dir
+    } else {
+        user_dir
+    };
+    schema_store::get_catalog_with_local_state(&actual_dir)
+}
+
+#[tauri::command]
+async fn check_schema_store_updates(
+    user_dir: String,
+    selected_variants: Option<std::collections::HashMap<String, String>>,
+    only_item_id: Option<String>,
+) -> Result<Vec<schema_store::SchemaStoreItem>, String> {
+    let actual_dir = if user_dir.trim().is_empty() {
+        inspect_environment().rime_user_dir
+    } else {
+        user_dir
+    };
+    schema_store::check_all_updates(&actual_dir, selected_variants, only_item_id).await
+}
+
+#[tauri::command]
+async fn install_or_update_schema(
+    app: tauri::AppHandle,
+    user_dir: String,
+    item_id: String,
+    variant_id: Option<String>,
+    mirror_prefix: Option<String>,
+    auto_deploy: bool,
+    clean_others: Option<bool>,
+) -> Result<schema_store::SchemaInstallResult, String> {
+    let actual_dir = if user_dir.trim().is_empty() {
+        inspect_environment().rime_user_dir
+    } else {
+        user_dir
+    };
+    schema_store::install_or_update(
+        &app,
+        &actual_dir,
+        &item_id,
+        variant_id,
+        mirror_prefix,
+        auto_deploy,
+        clean_others.unwrap_or(false),
+    )
+    .await
+}
+
+#[tauri::command]
+async fn uninstall_schema_store_item(
+    user_dir: String,
+    item_id: String,
+    auto_deploy: bool,
+) -> Result<schema_store::SchemaUninstallResult, String> {
+    let actual_dir = if user_dir.trim().is_empty() {
+        inspect_environment().rime_user_dir
+    } else {
+        user_dir
+    };
+    schema_store::uninstall_schema(&actual_dir, &item_id, auto_deploy).await
 }
 
 use tauri::Manager;
@@ -730,6 +796,10 @@ pub fn run() {
             check_for_updates,
             install_linux_plugins,
             get_system_applications,
+            get_schema_store_catalog,
+            check_schema_store_updates,
+            install_or_update_schema,
+            uninstall_schema_store_item,
         ])
         .run(tauri::generate_context!())
         .expect("error while running WeaselTune");
@@ -1451,6 +1521,166 @@ import_tables:
         assert!(term.is_some(), "custom_term must exist");
         assert!(term.unwrap().ascii_mode);
         assert!(term.unwrap().inline_preedit);
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_schema_store_catalog_zip_extraction_and_manifest() {
+        use std::io::Write;
+
+        let temp_dir = std::env::temp_dir().join(format!(
+            "rimetune_test_schema_store_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&temp_dir).unwrap();
+        let u_str = temp_dir.to_str().unwrap();
+
+        // 1. 预置用户自定义文件，验证解压绝不覆盖
+        std::fs::write(temp_dir.join("default.custom.yaml"), "patch:\n  # user custom\n").unwrap();
+        std::fs::write(temp_dir.join("custom_phrase.txt"), "我的短语\twddy\t100\n").unwrap();
+
+        // 2. 构造一个模拟 GitHub 仓库归档的 zip（带顶层包裹目录 + 恶意路径 + 用户文件 + 正常方案文件）
+        let zip_path = temp_dir.join("sample_archive.zip");
+        {
+            let file = std::fs::File::create(&zip_path).unwrap();
+            let mut zw = zip::ZipWriter::new(file);
+            let opts = zip::write::SimpleFileOptions::default();
+
+            zw.start_file("rime-ice-main/rime_ice.schema.yaml", opts).unwrap();
+            zw.write_all(b"schema:\n  schema_id: rime_ice\nengine:\n  filters:\n    - lua_filter@*dict_comment_filter\n").unwrap();
+
+            zw.start_file("rime-ice-main/lua/dict_comment_filter.lua", opts).unwrap();
+            zw.write_all(b"-- dict comment lua\n").unwrap();
+
+            zw.start_file("rime-ice-main/default.custom.yaml", opts).unwrap();
+            zw.write_all(b"SHOULD_NOT_OVERWRITE\n").unwrap();
+
+            zw.start_file("rime-ice-main/custom_phrase.txt", opts).unwrap();
+            zw.write_all(b"SHOULD_NOT_OVERWRITE_PHRASES\n").unwrap();
+
+            zw.start_file("rime-ice-main/.github/workflows/ci.yml", opts).unwrap();
+            zw.write_all(b"name: ci\n").unwrap();
+
+            zw.start_file("../escape.txt", opts).unwrap();
+            zw.write_all(b"evil").unwrap();
+
+            zw.finish().unwrap();
+        }
+
+        let (extracted_files, skipped) = schema_store::extract_zip_safely(&zip_path, &temp_dir).unwrap();
+        assert_eq!(extracted_files.len(), 2, "只应解压 rime_ice.schema.yaml 与 lua/dict_comment_filter.lua");
+        assert_eq!(skipped, 2, "应跳过并保护已存在的 default.custom.yaml 与 custom_phrase.txt");
+        assert!(extracted_files.contains(&"rime_ice.schema.yaml".to_string()));
+        assert!(extracted_files.contains(&"lua/dict_comment_filter.lua".to_string()));
+
+        assert!(temp_dir.join("rime_ice.schema.yaml").exists());
+        assert!(temp_dir.join("lua/dict_comment_filter.lua").exists());
+        assert!(!temp_dir.join(".github").exists());
+        assert!(!temp_dir.join("rime-ice-main").exists(), "应自动剥离 GitHub 归档单层包裹目录");
+
+        assert_eq!(
+            std::fs::read_to_string(temp_dir.join("default.custom.yaml")).unwrap(),
+            "patch:\n  # user custom\n"
+        );
+        assert_eq!(
+            std::fs::read_to_string(temp_dir.join("custom_phrase.txt")).unwrap(),
+            "我的短语\twddy\t100\n"
+        );
+
+        // 3. 验证目录探测、清单读写与更新比较逻辑
+        std::fs::write(temp_dir.join("wanxiang-lts-zh-hans.gram"), b"gram").unwrap();
+
+        // 测试 gzip 解压（模拟 Qwen3-14B 模型与校准词库）
+        let gz_src = temp_dir.join("qwen14b-zh-hans.gram.gz");
+        {
+            use flate2::write::GzEncoder;
+            use flate2::Compression;
+            let f = std::fs::File::create(&gz_src).unwrap();
+            let mut enc = GzEncoder::new(f, Compression::default());
+            enc.write_all(b"QWEN14B_GRAM_PAYLOAD").unwrap();
+            enc.finish().unwrap();
+        }
+        schema_store::decompress_gzip_file(&gz_src, &temp_dir.join("qwen14b-zh-hans.gram")).unwrap();
+        assert_eq!(
+            std::fs::read(temp_dir.join("qwen14b-zh-hans.gram")).unwrap(),
+            b"QWEN14B_GRAM_PAYLOAD"
+        );
+        std::fs::create_dir_all(temp_dir.join("custom_dicts")).unwrap();
+        std::fs::write(temp_dir.join("custom_dicts/cs_ai.dict.yaml"), "name: cs_ai\n").unwrap();
+        std::fs::write(temp_dir.join("custom_dicts/idiom.dict.yaml"), "name: idiom\n").unwrap();
+
+        let catalog = schema_store::get_catalog_with_local_state(u_str);
+        assert_eq!(catalog.len(), 9, "应包含 5 个开源方案 + 2 个语法模型 + 2 个扩展词库包");
+
+        let wx = catalog.iter().find(|i| i.id == "wanxiang").unwrap();
+        assert_eq!(wx.variants.len(), 12, "万象应包含 Base/Lite/Pure + 9 种 Pro 辅助码变体");
+
+        let qwen_gram = catalog.iter().find(|i| i.id == "qwen14b_grammar").unwrap();
+        assert!(qwen_gram.detected_locally);
+        let qwen_dicts = catalog.iter().find(|i| i.id == "qwen14b_dicts").unwrap();
+        assert_eq!(qwen_dicts.variants.len(), 6);
+        assert!(qwen_dicts.detected_locally);
+        assert_eq!(qwen_dicts.installed_variants, vec!["cs_ai".to_string()]);
+        let frost_cells = catalog.iter().find(|i| i.id == "frost_cell_dicts").unwrap();
+        assert_eq!(frost_cells.variants.len(), 23);
+        assert!(frost_cells.detected_locally);
+        assert_eq!(frost_cells.installed_variants, vec!["idiom".to_string()]);
+
+        let harry = catalog.iter().find(|i| i.id == "rime_ice_harry").unwrap();
+        assert!(harry.detected_locally);
+        let official = catalog.iter().find(|i| i.id == "rime_ice_official").unwrap();
+        assert!(!official.detected_locally, "检测到 Harry 版特征时，不应同时把官方原版误判为已安装");
+        let gram = catalog.iter().find(|i| i.id == "wanxiang_grammar").unwrap();
+        assert!(gram.detected_locally);
+
+        // 切换为官方原版 rime_ice.schema.yaml（不含 dict_comment_filter / markdown）后应互斥识别为官方原版
+        std::fs::write(temp_dir.join("rime_ice.schema.yaml"), "schema:\n  schema_id: rime_ice\n").unwrap();
+        let catalog_official = schema_store::get_catalog_with_local_state(u_str);
+        assert!(!catalog_official.iter().find(|i| i.id == "rime_ice_harry").unwrap().detected_locally);
+        assert!(catalog_official.iter().find(|i| i.id == "rime_ice_official").unwrap().detected_locally);
+
+        // 4. 镜像 URL 拼接与更新判断
+        assert_eq!(
+            schema_store::apply_mirror_url("https://github.com/a/b.zip", Some("https://ghfast.top")),
+            "https://ghfast.top/https://github.com/a/b.zip"
+        );
+        assert_eq!(
+            schema_store::apply_mirror_url("https://github.com/a/b.zip", None),
+            "https://github.com/a/b.zip"
+        );
+        assert!(schema_store::compute_has_update(Some("v18.2.0"), Some("2026-11-01"), "v18.2.1", "2026-11-23"));
+        assert!(!schema_store::compute_has_update(Some("v18.2.1"), Some("2026-11-23"), "v18.2.1", "2026-11-23"));
+
+        // 5. 测试卸载与用户配置保护（只删清单追踪文件、清理空目录、绝不删 custom.yaml 与 custom_phrase.txt）
+        let mut manifest = schema_store::InstalledSchemaManifest::default();
+        manifest.records.insert(
+            "rime_ice_harry".to_string(),
+            schema_store::InstalledSchemaRecord {
+                id: "rime_ice_harry".to_string(),
+                variant: "main".to_string(),
+                version: "abc1234".to_string(),
+                updated_at: "2026-12-06".to_string(),
+                installed_at: "2026-12-06".to_string(),
+                source_url: "https://example.com/a.zip".to_string(),
+                files: vec![
+                    "rime_ice.schema.yaml".to_string(),
+                    "lua/dict_comment_filter.lua".to_string(),
+                    "default.custom.yaml".to_string(), // 即使清单误包含，也必须被保护
+                ],
+                variant_versions: std::collections::HashMap::new(),
+            },
+        );
+        let removed = schema_store::uninstall_item_files_internal(u_str, "rime_ice_harry", &mut manifest);
+        assert_eq!(removed, 2, "应只删除 2 个方案文件，保护 default.custom.yaml");
+        assert!(!temp_dir.join("rime_ice.schema.yaml").exists());
+        assert!(!temp_dir.join("lua/dict_comment_filter.lua").exists());
+        assert!(!temp_dir.join("lua").exists(), "空子目录 lua/ 应被自动清理");
+        assert!(temp_dir.join("default.custom.yaml").exists(), "用户 custom.yaml 绝不可被卸载删除");
+        assert!(temp_dir.join("custom_phrase.txt").exists(), "用户 custom_phrase.txt 绝不可被卸载删除");
 
         let _ = std::fs::remove_dir_all(&temp_dir);
     }

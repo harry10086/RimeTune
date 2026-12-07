@@ -290,4 +290,4 @@ RimeTune/
 
 完整的历史版本更新记录与修复详情已独立归档至 **[CHANGELOG.md](./CHANGELOG.md)**。
 
-> 最新版本 **v0.3.5** 包含：新增「动态词频调整 (`enable_user_dict`)」开关与「自定义皮肤手动删除」、macOS 鼠须管应用自动探测与全量扫描、修复 macOS 皮肤红蓝反转/暗色回退黑白与字体选择栏重叠、修复 Windows/macOS 行内预编辑冲突等。详情请查看 [CHANGELOG.md](./CHANGELOG.md)。
+> 最新版本 **v0.3.6** 包含：全新「方案下载与更新」中心（5 大开源方案 + 万象/Qwen3-14B 双语言模型 + 29 份按需扩展词库）、白霜/万象中英互译开关、修复 macOS 鼠须管候选词横排失效（`candidate_list_layout`）、Windows 防 `os error 1224` 文件占用及全平台 `rustls-tls` 适配等。详情请查看 [CHANGELOG.md](./CHANGELOG.md)。

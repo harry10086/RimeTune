@@ -292,6 +292,12 @@ pub fn run_weasel_command(
     };
 
     if exit_status.success() {
+        #[cfg(windows)]
+        if arg == "/deploy" {
+            // 小狼毫部署后静默重启 WeaselServer.exe，刷新已打开窗口的会话缓存（app_options / 新装方案即刻生效）
+            stop_weasel_server();
+            start_weasel_server();
+        }
         DeployResult {
             success: true,
             message: success_msg.to_string(),
@@ -348,5 +354,84 @@ pub fn install_linux_plugins() -> Result<String, String> {
     #[cfg(not(target_os = "linux"))]
     {
         Ok("当前非 Linux 系统，无需安装系统级插件。".to_string())
+    }
+}
+
+#[cfg(windows)]
+fn find_weasel_server_exe() -> Option<std::path::PathBuf> {
+    let (_, _, detected) = detect_weasel_paths();
+    let deployer_path = detected?;
+    let parent = std::path::Path::new(&deployer_path).parent()?;
+    let server_exe = parent.join("WeaselServer.exe");
+    if server_exe.exists() {
+        Some(server_exe)
+    } else {
+        None
+    }
+}
+
+/// 静默停止 Windows WeaselServer.exe，释放 lunar.db / *.gram 等内存映射文件句柄（避免 Windows os error 1224）。
+/// 在 macOS / Linux 上无此独占映射锁，直接返回 false。
+pub fn stop_weasel_server() -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let Some(server_exe) = find_weasel_server_exe() else {
+            return false;
+        };
+        let mut quit_cmd = Command::new(&server_exe);
+        if let Some(parent) = server_exe.parent() {
+            quit_cmd.current_dir(parent);
+        }
+        quit_cmd.arg("/q");
+        quit_cmd.creation_flags(0x08000000);
+        let _ = quit_cmd.status();
+        std::thread::sleep(Duration::from_millis(350));
+        true
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
+/// 静默独立拉起 Windows WeaselServer.exe 服务（macOS / Linux 为空操作）。
+pub fn start_weasel_server() {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let Some(server_exe) = find_weasel_server_exe() else {
+            return;
+        };
+        let mut start_cmd = Command::new(&server_exe);
+        if let Some(parent) = server_exe.parent() {
+            start_cmd.current_dir(parent);
+        }
+        // DETACHED_PROCESS | CREATE_NO_WINDOW
+        start_cmd.creation_flags(0x08000008);
+        let _ = start_cmd.spawn();
+    }
+}
+
+/// RAII 守卫：确保即使解压/写入中途提前返回 Err，Windows WeaselServer.exe 也会被自动拉起
+pub struct WeaselServerResumeGuard {
+    active: bool,
+}
+
+impl WeaselServerResumeGuard {
+    pub fn new(paused: bool) -> Self {
+        Self { active: paused }
+    }
+
+    pub fn disarm(&mut self) {
+        self.active = false;
+    }
+}
+
+impl Drop for WeaselServerResumeGuard {
+    fn drop(&mut self) {
+        if self.active {
+            start_weasel_server();
+        }
     }
 }
