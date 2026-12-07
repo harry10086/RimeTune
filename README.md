@@ -1,11 +1,15 @@
 # RimeTune (中州韵输入法配置中心)
 
 RimeTune 是一款专为 **Rime（中州韵输入法引擎）全平台（Windows 小狼毫 Weasel、macOS 鼠须管 Squirrel、Linux ibus/fcitx5-rime）** 量身打造的现代图形化配置与管理中心。
-
+> [!Tip]
 > 牛B吹大了，实际上也就是 Windows 下测试还充分一点，Linux 平台我试装了 Ubuntu 系列，Fedora，Linux Mint，Debian 等等，桌面环境 GNOME，KDE Plasma，Xfce，MATE，Cinnamon 等。而 RIME 还有 Fcitx5 和 iBus，架构又有 Wayland，X11.
+> 
 > 开始我觉得不就是搞个图形界面修改 YAML 文件嘛，没想到各种问题一堆一堆的，按下葫芦浮起瓢，AI 烧糊了都改不过来。
-> ~~而且我还没有 macOS 设备，根本无法测试 Mac 版。~~我用 reims-go 装了个 macOS 26.7,测了一下,基本能用.现在最便宜的 Mac mini 也得几千，暂时是没钱配置了。
+>
+> ~~而且我还没有 macOS 设备，根本无法测试 Mac 版。~~ 我用 reims-go 装了个 macOS 26.7,测了一下,基本能用.现在最便宜的 Mac mini 也得几千，暂时是没钱配置了。
+> 
 > 我当前在 Debian 13 MATE 系统下，测了 Fcitx5-rime，勉强可用吧，我估计在 Linux 实际运行环境中，问题还不少。
+> 
 > 有喜欢本软件的可以自行修改代码，PR 我来合并吧。
 
 基于 **Tauri 2.x + Rust + React 19 + TypeScript** 构建，具备极小体积、极速启动、多平台路径自动抹平、原生底层支持与高保真现代化视觉体验。
