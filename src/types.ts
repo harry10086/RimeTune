@@ -163,8 +163,16 @@ export interface RimeIceToggles {
   grammar_collocation_min_length?: number; // 搭配最小长度 (默认 2)
   // 打字统计
   enable_typing_stats?: boolean; // 打字统计开关
-  // 动态词频调整与用户词典学习 (translator/enable_user_dict)
-  enable_user_dict?: boolean;
+  // 候选词排序与置顶控制
+  enable_user_dict?: boolean;      // 自动调频开关 (translator/enable_user_dict，默认 true)
+  enable_long_word_filter?: boolean; // 长词优先开关 (long_word_filter，仅雾凇全拼等挂载了该滤波器的方案生效)
+  reduce_english_mode?: 'custom' | 'all' | 'none'; // 降低英文候选排位模式 (reduce_english_filter/mode)
+  pin_cand_rules?: PinCandRule[];  // 特定编码置顶/排序规则 (pin_cand_filter)
+}
+
+export interface PinCandRule {
+  code: string;
+  candidates: string;
 }
 
 export interface TypingStatsStatus {

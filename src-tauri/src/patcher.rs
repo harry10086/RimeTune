@@ -273,9 +273,25 @@ pub struct RimeIceToggles {
     // 打字统计 (input_stats.lua)
     #[serde(default)]
     pub enable_typing_stats: bool,
-    // 动态词频调整与用户词典学习 (translator/enable_user_dict)
+    // 候选词排序与置顶控制
     #[serde(default = "default_true")]
     pub enable_user_dict: bool,
+    #[serde(default = "default_true")]
+    pub enable_long_word_filter: bool,
+    #[serde(default = "default_reduce_english_mode")]
+    pub reduce_english_mode: String,
+    #[serde(default)]
+    pub pin_cand_rules: Vec<PinCandRule>,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
+pub struct PinCandRule {
+    pub code: String,
+    pub candidates: String,
+}
+
+fn default_reduce_english_mode() -> String {
+    "custom".to_string()
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -327,6 +343,124 @@ impl Default for RimeIceToggles {
             grammar_collocation_min_length: 2,
             enable_typing_stats: false,
             enable_user_dict: true,
+            enable_long_word_filter: true,
+            reduce_english_mode: "custom".to_string(),
+            pin_cand_rules: Vec::new(),
+        }
+    }
+}
+
+fn lookup_yaml_flat_or_path<'a>(
+    root: &'a serde_yaml::Value,
+    flat_key: &str,
+    path: &[&str],
+) -> Option<&'a serde_yaml::Value> {
+    if let Some(v) = root.get(flat_key) {
+        return Some(v);
+    }
+    let mut cur = root;
+    for seg in path {
+        cur = cur.get(*seg)?;
+    }
+    Some(cur)
+}
+
+fn parse_pin_cand_list(seq: &[serde_yaml::Value]) -> Vec<PinCandRule> {
+    let mut rules = Vec::new();
+    for item in seq {
+        if let Some(raw) = item.as_str() {
+            if let Some((code, candidates)) = raw.split_once('\t') {
+                let code_trimmed = code.trim();
+                let cands_trimmed = candidates.trim();
+                if !code_trimmed.is_empty() {
+                    rules.push(PinCandRule {
+                        code: code_trimmed.to_string(),
+                        candidates: cands_trimmed.to_string(),
+                    });
+                }
+            }
+        }
+    }
+    rules
+}
+
+fn detect_sorting_and_pin_from_val(
+    root: &serde_yaml::Value,
+    toggles: &mut RimeIceToggles,
+    has_custom_pin: &mut bool,
+    is_custom: bool,
+) {
+    if let Some(v) = lookup_yaml_flat_or_path(root, "translator/enable_user_dict", &["translator", "enable_user_dict"]) {
+        if let Some(b) = v.as_bool() {
+            toggles.enable_user_dict = b;
+        }
+    }
+    if let Some(v) = lookup_yaml_flat_or_path(root, "long_word_filter/idx", &["long_word_filter", "idx"]) {
+        if let Some(idx) = v.as_i64() {
+            toggles.enable_long_word_filter = idx < 100;
+        } else if let Some(idx) = v.as_u64() {
+            toggles.enable_long_word_filter = idx < 100;
+        }
+    }
+    if let Some(v) = lookup_yaml_flat_or_path(root, "reduce_english_filter/mode", &["reduce_english_filter", "mode"]) {
+        if let Some(mode) = v.as_str() {
+            let m = mode.trim();
+            if matches!(m, "custom" | "all" | "none") {
+                toggles.reduce_english_mode = m.to_string();
+            }
+        }
+    }
+    if let Some(serde_yaml::Value::Sequence(seq)) = root.get("pin_cand_filter") {
+        if is_custom || !*has_custom_pin {
+            toggles.pin_cand_rules = parse_pin_cand_list(seq);
+            if is_custom {
+                *has_custom_pin = true;
+            }
+        }
+    }
+}
+
+fn append_sorting_and_pin_patch(
+    yaml: &mut String,
+    toggles: &RimeIceToggles,
+    include_long_word_filter: bool,
+    include_reduce_english_and_pin: bool,
+) {
+    yaml.push_str(&format!(
+        "  \"translator/enable_user_dict\": {}\n",
+        if toggles.enable_user_dict { "true" } else { "false" }
+    ));
+    if include_long_word_filter {
+        if toggles.enable_long_word_filter {
+            yaml.push_str("  \"long_word_filter/count\": 2\n");
+            yaml.push_str("  \"long_word_filter/idx\": 4\n");
+        } else {
+            yaml.push_str("  \"long_word_filter/idx\": 9999\n");
+        }
+    }
+    if include_reduce_english_and_pin {
+        let mode = match toggles.reduce_english_mode.as_str() {
+            "all" => "all",
+            "none" => "none",
+            _ => "custom",
+        };
+        yaml.push_str(&format!("  \"reduce_english_filter/mode\": {}\n", mode));
+        let valid_rules: Vec<&PinCandRule> = toggles
+            .pin_cand_rules
+            .iter()
+            .filter(|r| !r.code.trim().is_empty() && !r.candidates.trim().is_empty())
+            .collect();
+        if valid_rules.is_empty() {
+            yaml.push_str("  \"pin_cand_filter\": []\n");
+        } else {
+            yaml.push_str("  \"pin_cand_filter\":\n");
+            for rule in valid_rules {
+                yaml.push_str(&format!(
+                    "    - \"{}\\t{}\"\n",
+                    yaml_escape_str(rule.code.trim()),
+                    yaml_escape_str(rule.candidates.trim())
+                ));
+            }
         }
     }
 }
@@ -3216,27 +3350,6 @@ fn detect_spelling_hints_from_val(val: &serde_yaml::Value) -> Option<bool> {
     None
 }
 
-fn detect_enable_user_dict_from_val(val: &serde_yaml::Value) -> Option<bool> {
-    if let Some(patch) = val.get("patch").and_then(|p| p.as_mapping()) {
-        if let Some(v) = patch.get(&serde_yaml::Value::String("translator/enable_user_dict".to_string())) {
-            if let Some(b) = v.as_bool() {
-                return Some(b);
-            }
-        }
-        if let Some(trans) = patch.get(&serde_yaml::Value::String("translator".to_string())) {
-            if let Some(b) = trans.get("enable_user_dict").and_then(|v| v.as_bool()) {
-                return Some(b);
-            }
-        }
-    }
-    if let Some(trans) = val.get("translator") {
-        if let Some(b) = trans.get("enable_user_dict").and_then(|v| v.as_bool()) {
-            return Some(b);
-        }
-    }
-    None
-}
-
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct SchemaStateConfig {
     pub schema_id: String,
@@ -3248,6 +3361,7 @@ pub fn get_schema_toggles_and_fuzzy(user_dir: &str, schema_id: &str) -> SchemaSt
     let u_path = Path::new(user_dir);
     let mut fuzzy = FuzzyPinyinConfig::default();
     let mut toggles = RimeIceToggles::default();
+    let mut has_custom_pin = false;
 
     let detect_any_switch = |val: &serde_yaml::Value, names: &[&str]| -> Option<bool> {
         for name in names {
@@ -3275,9 +3389,6 @@ pub fn get_schema_toggles_and_fuzzy(user_dir: &str, schema_id: &str) -> SchemaSt
                 }
                 if let Some(b) = detect_spelling_hints_from_val(&val) {
                     toggles.spelling_hints = b;
-                }
-                if let Some(b) = detect_enable_user_dict_from_val(&val) {
-                    toggles.enable_user_dict = b;
                 }
                 if let Some(b) = detect_switch_reset(&val, "chinese_english") { toggles.chinese_english = b; }
                 if let Some(b) = detect_switch_reset(&val, "mars") { toggles.mars = b; }
@@ -3309,6 +3420,8 @@ pub fn get_schema_toggles_and_fuzzy(user_dir: &str, schema_id: &str) -> SchemaSt
                     let trans_text = serde_yaml::to_string(translators).unwrap_or_default();
                     toggles.enable_melt_eng = trans_text.contains("melt_eng");
                 }
+
+                detect_sorting_and_pin_from_val(&val, &mut toggles, &mut has_custom_pin, false);
             }
         }
     }
@@ -3377,7 +3490,6 @@ pub fn get_schema_toggles_and_fuzzy(user_dir: &str, schema_id: &str) -> SchemaSt
                 if let Some(b) = detect_schema_switch_state(&val, user_dir, schema_id, &["charset_filter"]) { toggles.charset_filter = b; }
                 if let Some(b) = detect_schema_switch_state(&val, user_dir, schema_id, &["abbrev"]) { toggles.abbrev = b; }
                 if let Some(b) = detect_spelling_hints_from_val(&val) { toggles.spelling_hints = b; }
-                if let Some(b) = detect_enable_user_dict_from_val(&val) { toggles.enable_user_dict = b; }
                 if let Some(b) = detect_schema_switch_state(&val, user_dir, schema_id, &["tone_hint"]) {
                     toggles.spelling_hints = b;
                 }
@@ -3461,6 +3573,8 @@ pub fn get_schema_toggles_and_fuzzy(user_dir: &str, schema_id: &str) -> SchemaSt
                     {
                         toggles.grammar_collocation_min_length = min_l as u32;
                     }
+
+                    detect_sorting_and_pin_from_val(patch, &mut toggles, &mut has_custom_pin, true);
                 }
             }
         }
@@ -4182,6 +4296,7 @@ pub fn load_unified_config(user_dir: &str) -> UnifiedFullConfig {
     };
 
     // 先读各方案的基础 schema.yaml 默认状态
+    let mut has_custom_pin = false;
     for sid in &candidate_schema_ids {
         let schema_path = u_path.join(format!("{}.schema.yaml", sid));
         if schema_path.exists() {
@@ -4207,8 +4322,8 @@ pub fn load_unified_config(user_dir: &str) -> UnifiedFullConfig {
                     if let Some(b) = detect_switch_reset(&val, "charset_filter") { rime_ice_toggles.charset_filter = b; }
                     if let Some(b) = detect_switch_reset(&val, "abbrev") { rime_ice_toggles.abbrev = b; }
                     if let Some(b) = detect_spelling_hints_from_val(&val) { rime_ice_toggles.spelling_hints = b; }
-                    if let Some(b) = detect_enable_user_dict_from_val(&val) { rime_ice_toggles.enable_user_dict = b; }
                     if let Some(b) = detect_switch_reset(&val, "dict_comment") { rime_ice_toggles.dict_comment = b; }
+                    detect_sorting_and_pin_from_val(&val, &mut rime_ice_toggles, &mut has_custom_pin, false);
 
                     if let Some(translators) = val.get("engine").and_then(|e| e.get("translators")) {
                         let trans_text = serde_yaml::to_string(translators).unwrap_or_default();
@@ -4286,7 +4401,6 @@ pub fn load_unified_config(user_dir: &str) -> UnifiedFullConfig {
                     if let Some(b) = detect_schema_switch_state(&val, user_dir, sid, &["charset_filter"]) { rime_ice_toggles.charset_filter = b; }
                     if let Some(b) = detect_schema_switch_state(&val, user_dir, sid, &["abbrev"]) { rime_ice_toggles.abbrev = b; }
                     if let Some(b) = detect_spelling_hints_from_val(&val) { rime_ice_toggles.spelling_hints = b; }
-                    if let Some(b) = detect_enable_user_dict_from_val(&val) { rime_ice_toggles.enable_user_dict = b; }
                     if let Some(b) = detect_schema_switch_state(&val, user_dir, sid, &["tone_hint"]) {
                         rime_ice_toggles.spelling_hints = b;
                     }
@@ -4376,6 +4490,8 @@ pub fn load_unified_config(user_dir: &str) -> UnifiedFullConfig {
                         if patch_text.contains("41448") {
                             rime_ice_toggles.dict_large_char = true;
                         }
+
+                        detect_sorting_and_pin_from_val(patch, &mut rime_ice_toggles, &mut has_custom_pin, true);
                     }
                 }
             }
@@ -5115,8 +5231,9 @@ pub fn save_unified_config(user_dir: &str, config: UnifiedFullConfig) -> Result<
             }
             append_switch_resets(&mut rime_ice_yaml, &resets);
 
-            // 动态词频调整与用户词典学习
-            rime_ice_yaml.push_str(&format!("  \"translator/enable_user_dict\": {}\n", config.rime_ice_toggles.enable_user_dict));
+            // 候选词排序、自动调频与特定编码置顶控制
+            let is_dp = target_id.starts_with("double_pinyin");
+            append_sorting_and_pin_patch(&mut rime_ice_yaml, &config.rime_ice_toggles, !is_dp, true);
 
             // 词典释义滤镜与候选词拼音互斥处理
             if config.rime_ice_toggles.spelling_hints {
@@ -5238,7 +5355,7 @@ pub fn save_unified_config(user_dir: &str, config: UnifiedFullConfig) -> Result<
             }
             append_switch_resets(&mut frost_yaml, &resets);
 
-            frost_yaml.push_str(&format!("  \"translator/enable_user_dict\": {}\n", config.rime_ice_toggles.enable_user_dict));
+            append_sorting_and_pin_patch(&mut frost_yaml, &config.rime_ice_toggles, false, false);
             if config.rime_ice_toggles.spelling_hints {
                 frost_yaml.push_str("  \"translator/spelling_hints\": 8\n");
                 frost_yaml.push_str("  \"translator/always_show_comments\": true\n");
@@ -5300,7 +5417,7 @@ pub fn save_unified_config(user_dir: &str, config: UnifiedFullConfig) -> Result<
             }
             append_switch_resets(&mut mint_yaml, &resets);
 
-            mint_yaml.push_str(&format!("  \"translator/enable_user_dict\": {}\n", config.rime_ice_toggles.enable_user_dict));
+            append_sorting_and_pin_patch(&mut mint_yaml, &config.rime_ice_toggles, false, false);
             if mint_tone_on {
                 mint_yaml.push_str("  \"translator/spelling_hints\": 8\n");
                 mint_yaml.push_str("  \"translator/always_show_comments\": true\n");
@@ -5389,7 +5506,7 @@ pub fn save_unified_config(user_dir: &str, config: UnifiedFullConfig) -> Result<
             }
             append_switch_resets(&mut wx_yaml, &resets);
 
-            wx_yaml.push_str(&format!("  \"translator/enable_user_dict\": {}\n", config.rime_ice_toggles.enable_user_dict));
+            append_sorting_and_pin_patch(&mut wx_yaml, &config.rime_ice_toggles, false, false);
             if config.rime_ice_toggles.spelling_hints {
                 wx_yaml.push_str("  \"translator/spelling_hints\": 30\n");
                 wx_yaml.push_str("  \"translator/always_show_comments\": true\n");
@@ -5440,7 +5557,7 @@ pub fn save_unified_config(user_dir: &str, config: UnifiedFullConfig) -> Result<
             other_yaml.push_str(&format!("# RimeTune 生成的方案定制补丁: {}\n", s.name));
             other_yaml.push_str("patch:\n");
             other_yaml.push_str(&format!("  \"menu/page_size\": {}\n", config.style.page_size));
-            other_yaml.push_str(&format!("  \"translator/enable_user_dict\": {}\n", config.rime_ice_toggles.enable_user_dict));
+            append_sorting_and_pin_patch(&mut other_yaml, &config.rime_ice_toggles, false, false);
             other_yaml.push_str(&format!(
                 "  \"translator/spelling_hints\": {}\n",
                 if config.rime_ice_toggles.spelling_hints { 8 } else { 0 }

@@ -300,6 +300,14 @@ export function App() {
           enable_caps_word: true,
           enable_number_word: true,
           enable_v_symbol: true,
+          enable_user_dict: true,
+          enable_long_word_filter: true,
+          reduce_english_mode: 'custom',
+          pin_cand_rules: [
+            { code: 'd', candidates: '的' },
+            { code: 'm', candidates: '吗 嘛' },
+            { code: 'hm', candidates: '后面' },
+          ],
         },
         schemas: [
           {
@@ -814,6 +822,8 @@ export function App() {
                   deploying={deploying}
                   lastDeployResult={lastDeployResult}
                   onNavigate={setActiveTab}
+                  enableGrammar={Boolean(config?.rime_ice_toggles?.enable_grammar)}
+                  activeGrammarModel={config?.rime_ice_toggles?.grammar_model || ''}
                 />
               )}
 
