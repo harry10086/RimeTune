@@ -286,6 +286,23 @@ export interface UpdateCheckResult {
   release_notes: string;
   release_url: string;
   published_at: string;
+  download_url?: string | null;
+  asset_name?: string | null;
+  asset_size?: number | null;
+}
+
+export interface UpdateDownloadProgress {
+  stage: 'downloading' | 'installing' | 'restarting' | 'done';
+  downloaded_bytes: number;
+  total_bytes: number;
+  percent: number;
+  message: string;
+}
+
+export interface UpdateInstallResult {
+  auto_restarting: boolean;
+  saved_path: string;
+  message: string;
 }
 
 export interface SchemaVariantSpec {

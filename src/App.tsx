@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
 import {
   EnvironmentStatus,
   UnifiedFullConfig,
@@ -9,6 +10,8 @@ import {
   DeployResult,
   DiffItem,
   UpdateCheckResult,
+  UpdateDownloadProgress,
+  UpdateInstallResult,
 } from './types';
 import { DashboardView } from './components/DashboardView';
 import { AppearanceView } from './components/AppearanceView';
@@ -69,6 +72,9 @@ export function App() {
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateModalData, setUpdateModalData] = useState<UpdateCheckResult | null>(null);
   const [availableUpdate, setAvailableUpdate] = useState<UpdateCheckResult | null>(null);
+  const [downloadingUpdate, setDownloadingUpdate] = useState(false);
+  const [updateProgress, setUpdateProgress] = useState<UpdateDownloadProgress | null>(null);
+  const [updateDownloadError, setUpdateDownloadError] = useState<string | null>(null);
 
   // 主题模式管理 (暗黑 / 亮色)
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
@@ -98,6 +104,8 @@ export function App() {
   const handleCheckUpdate = async () => {
     if (checkingUpdate) return;
     setCheckingUpdate(true);
+    setUpdateDownloadError(null);
+    setUpdateProgress(null);
     try {
       const res = await invoke<UpdateCheckResult>('check_for_updates');
       if (res.has_update) {
@@ -110,6 +118,45 @@ export function App() {
       showToast(typeof err === 'string' ? err : '检查更新失败，请检查网络连接', 'error');
     } finally {
       setCheckingUpdate(false);
+    }
+  };
+
+  const handleDownloadAndInstallUpdate = async () => {
+    if (!updateModalData?.download_url || !updateModalData?.asset_name || downloadingUpdate) return;
+    setDownloadingUpdate(true);
+    setUpdateDownloadError(null);
+    setUpdateProgress({
+      stage: 'downloading',
+      downloaded_bytes: 0,
+      total_bytes: updateModalData.asset_size || 0,
+      percent: 0,
+      message: `正在准备下载 ${updateModalData.asset_name}...`,
+    });
+
+    let unlisten: (() => void) | null = null;
+    try {
+      unlisten = await listen<UpdateDownloadProgress>('update-download-progress', (event) => {
+        setUpdateProgress(event.payload);
+      });
+
+      const res = await invoke<UpdateInstallResult>('download_and_install_update', {
+        downloadUrl: updateModalData.download_url,
+        assetName: updateModalData.asset_name,
+        latestVersion: updateModalData.latest_version,
+      });
+
+      showToast(res.message, 'success');
+      if (!res.auto_restarting) {
+        setDownloadingUpdate(false);
+      }
+    } catch (err: any) {
+      const msg = typeof err === 'string' ? err : '自动下载更新失败，请尝试前往 GitHub 手动下载';
+      setUpdateDownloadError(msg);
+      setDownloadingUpdate(false);
+    } finally {
+      if (unlisten) {
+        unlisten();
+      }
     }
   };
 
@@ -1082,12 +1129,20 @@ export function App() {
               </div>
               <button
                 type="button"
-                onClick={() => setUpdateModalData(null)}
+                disabled={downloadingUpdate}
+                onClick={() => {
+                  if (!downloadingUpdate) {
+                    setUpdateModalData(null);
+                    setUpdateDownloadError(null);
+                    setUpdateProgress(null);
+                  }
+                }}
                 style={{
                   background: 'none',
                   border: 'none',
                   color: 'var(--text-muted)',
-                  cursor: 'pointer',
+                  cursor: downloadingUpdate ? 'not-allowed' : 'pointer',
+                  opacity: downloadingUpdate ? 0.4 : 1,
                   padding: '4px',
                   borderRadius: '6px',
                   display: 'flex',
@@ -1113,7 +1168,10 @@ export function App() {
                     lineHeight: '1.6',
                   }}
                 >
-                  🎉 GitHub 上已发布最新版本 <strong>v{updateModalData.latest_version}</strong>，推荐前往下载体验最新功能与修复。
+                  🎉 GitHub 上已发布最新版本 <strong>v{updateModalData.latest_version}</strong>
+                  {updateModalData.download_url
+                    ? '，支持一键自动下载安装（内置 GitHub 镜像加速），更新后自动重启生效。'
+                    : '，推荐前往下载体验最新功能与修复。'}
                 </div>
 
                 {updateModalData.release_notes && (
@@ -1140,6 +1198,63 @@ export function App() {
                     </div>
                   </div>
                 )}
+
+                {/* 自动下载更新进度条 */}
+                {updateProgress && (
+                  <div
+                    style={{
+                      padding: '12px 14px',
+                      borderRadius: '10px',
+                      backgroundColor: 'var(--bg-tertiary)',
+                      border: '1px solid var(--border-accent)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '8px',
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '12px' }}>
+                      <span style={{ color: 'var(--text-main)', fontWeight: 600 }}>{updateProgress.message}</span>
+                      <span className="mono" style={{ color: 'var(--accent)', fontWeight: 700 }}>
+                        {updateProgress.percent}%
+                      </span>
+                    </div>
+                    <div
+                      style={{
+                        width: '100%',
+                        height: '7px',
+                        borderRadius: '999px',
+                        backgroundColor: 'var(--bg-elevated)',
+                        overflow: 'hidden',
+                      }}
+                    >
+                      <div
+                        style={{
+                          width: `${Math.max(4, updateProgress.percent)}%`,
+                          height: '100%',
+                          borderRadius: '999px',
+                          backgroundColor: updateProgress.stage === 'restarting' || updateProgress.stage === 'done' ? '#34d399' : 'var(--accent)',
+                          transition: 'width 0.15s ease',
+                        }}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {updateDownloadError && (
+                  <div
+                    style={{
+                      padding: '10px 12px',
+                      borderRadius: '8px',
+                      backgroundColor: 'rgba(244, 63, 94, 0.1)',
+                      border: '1px solid rgba(244, 63, 94, 0.3)',
+                      color: '#fb7185',
+                      fontSize: '12px',
+                      lineHeight: '1.5',
+                    }}
+                  >
+                    ⚠️ {updateDownloadError}
+                  </div>
+                )}
               </div>
             ) : (
               <div
@@ -1159,9 +1274,9 @@ export function App() {
             )}
 
             {/* 操作按钮栏 */}
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', marginTop: '4px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px', marginTop: '4px', flexWrap: 'wrap' }}>
               <div>
-                {updateModalData.has_update && (
+                {updateModalData.has_update && !downloadingUpdate && (
                   <button
                     type="button"
                     onClick={() => {
@@ -1184,19 +1299,25 @@ export function App() {
                 )}
               </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                 <button
                   type="button"
-                  onClick={() => setUpdateModalData(null)}
+                  disabled={downloadingUpdate}
+                  onClick={() => {
+                    setUpdateModalData(null);
+                    setUpdateDownloadError(null);
+                    setUpdateProgress(null);
+                  }}
                   style={{
-                    padding: '8px 16px',
+                    padding: '8px 14px',
                     borderRadius: '8px',
                     backgroundColor: 'var(--bg-tertiary)',
                     border: '1px solid var(--border)',
                     color: 'var(--text-main)',
                     fontSize: '13px',
                     fontWeight: 600,
-                    cursor: 'pointer',
+                    cursor: downloadingUpdate ? 'not-allowed' : 'pointer',
+                    opacity: downloadingUpdate ? 0.5 : 1,
                   }}
                 >
                   {updateModalData.has_update ? '稍后再说' : '关闭'}
@@ -1206,26 +1327,56 @@ export function App() {
                   type="button"
                   onClick={() => {
                     openExternalUrl(updateModalData.release_url);
-                    setUpdateModalData(null);
                   }}
                   style={{
                     display: 'flex',
                     alignItems: 'center',
-                    gap: '6px',
-                    padding: '8px 18px',
+                    gap: '5px',
+                    padding: '8px 14px',
                     borderRadius: '8px',
-                    backgroundColor: 'var(--accent)',
-                    border: 'none',
-                    color: '#ffffff',
+                    backgroundColor: updateModalData.has_update && updateModalData.download_url ? 'var(--bg-tertiary)' : 'var(--accent)',
+                    border: updateModalData.has_update && updateModalData.download_url ? '1px solid var(--border)' : 'none',
+                    color: updateModalData.has_update && updateModalData.download_url ? 'var(--text-main)' : '#ffffff',
                     fontSize: '13px',
                     fontWeight: 600,
                     cursor: 'pointer',
-                    boxShadow: '0 4px 12px rgba(56, 189, 248, 0.3)',
                   }}
                 >
-                  <span>{updateModalData.has_update ? '前往 GitHub 下载更新' : '访问 GitHub Release 页面'}</span>
+                  <span>{updateModalData.has_update && updateModalData.download_url ? 'GitHub 页面' : '访问 GitHub Release 页面'}</span>
                   <ExternalLink size={14} />
                 </button>
+
+                {updateModalData.has_update && updateModalData.download_url && (
+                  <button
+                    type="button"
+                    disabled={downloadingUpdate}
+                    onClick={handleDownloadAndInstallUpdate}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      padding: '8px 18px',
+                      borderRadius: '8px',
+                      backgroundColor: 'var(--accent)',
+                      border: 'none',
+                      color: '#ffffff',
+                      fontSize: '13px',
+                      fontWeight: 600,
+                      cursor: downloadingUpdate ? 'not-allowed' : 'pointer',
+                      opacity: downloadingUpdate ? 0.75 : 1,
+                      boxShadow: '0 4px 12px rgba(56, 189, 248, 0.3)',
+                    }}
+                  >
+                    <Download size={14} className={downloadingUpdate ? 'spin' : ''} />
+                    <span>
+                      {downloadingUpdate
+                        ? '正在更新...'
+                        : updateModalData.asset_size
+                          ? `立即自动下载更新 (${(updateModalData.asset_size / (1024 * 1024)).toFixed(1)} MB)`
+                          : '立即自动下载更新'}
+                    </span>
+                  </button>
+                )}
               </div>
             </div>
           </div>

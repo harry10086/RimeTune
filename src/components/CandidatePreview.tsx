@@ -5,12 +5,14 @@ interface CandidatePreviewProps {
   styleConfig: WeaselStyleConfig;
   activeScheme?: ColorSchemeItem;
   toggles?: RimeIceToggles;
+  platform?: string;
 }
 
 export const CandidatePreview: React.FC<CandidatePreviewProps> = ({
   styleConfig,
   activeScheme,
   toggles,
+  platform,
 }) => {
   const currentScheme: ColorSchemeItem = activeScheme || {
     id: 'default',
@@ -42,7 +44,8 @@ export const CandidatePreview: React.FC<CandidatePreviewProps> = ({
     { num: 10, text: '无聊', comment: showSpelling ? 'wú liáo' : (showDictComment ? 'boring' : '') },
   ].slice(0, styleConfig.page_size || 5);
 
-  const borderWidth = styleConfig.border_width ?? 0;
+  const isMacos = platform === 'macos';
+  const borderWidth = isMacos ? 0 : (styleConfig.border_width ?? 0);
   const cornerRadius = styleConfig.corner_radius ?? 8;
   const marginX = styleConfig.margin_x ?? 8;
   const marginY = styleConfig.margin_y ?? 8;
@@ -50,13 +53,23 @@ export const CandidatePreview: React.FC<CandidatePreviewProps> = ({
   const effectiveLabelPoint = styleConfig.label_font_point ?? Math.max(10, effectiveFontPoint - 1);
   const effectiveCommentPoint = styleConfig.comment_font_point ?? Math.max(10, effectiveFontPoint - 1);
 
+  const previewFontFamily = (() => {
+    const f = (styleConfig.font_face || '').trim();
+    if (!f) return isMacos ? '"PingFang SC", "Hiragino Sans GB", sans-serif' : 'Segoe UI, Microsoft YaHei UI, sans-serif';
+    if (f === '霞鹜文楷' || f.toLowerCase() === 'lxgw wenkai') {
+      return '"LXGW WenKai", "霞鹜文楷", "PingFang SC", sans-serif';
+    }
+    return `"${f}", ${isMacos ? '"PingFang SC", sans-serif' : 'Segoe UI, Microsoft YaHei UI, sans-serif'}`;
+  })();
+
   const containerStyle: React.CSSProperties = {
     backgroundColor: currentScheme.back_color,
     border: borderWidth > 0 ? `${borderWidth}px solid ${currentScheme.border_color}` : 'none',
     borderRadius: `${cornerRadius}px`,
-    fontFamily: styleConfig.font_face || 'Segoe UI, Microsoft YaHei UI, sans-serif',
-    boxShadow:
-      styleConfig.shadow_radius !== undefined && styleConfig.shadow_radius > 0
+    fontFamily: previewFontFamily,
+    boxShadow: isMacos
+      ? '0 6px 20px rgba(0, 0, 0, 0.18)'
+      : styleConfig.shadow_radius !== undefined && styleConfig.shadow_radius > 0
         ? `0 ${styleConfig.shadow_radius * 2}px ${styleConfig.shadow_radius * 4}px rgba(0, 0, 0, 0.35)`
         : '0 4px 16px rgba(0, 0, 0, 0.14)',
     padding: `${marginY}px ${marginX}px`,
@@ -254,7 +267,7 @@ export const CandidatePreview: React.FC<CandidatePreviewProps> = ({
                     />
                   )}
 
-                  {/* 序号（对齐默认 label_format: "%s"，不额外追加英文句点） */}
+                  {/* 序号（macOS 鼠须管默认带句点 "1."，Windows 小狼毫默认 "%s" 无句点） */}
                   <span
                     style={{
                       fontFamily: styleConfig.label_font_face || styleConfig.font_face || 'inherit',
@@ -262,7 +275,7 @@ export const CandidatePreview: React.FC<CandidatePreviewProps> = ({
                       color: candLabel,
                     }}
                   >
-                    {cand.num}
+                    {isMacos ? `${cand.num}.` : cand.num}
                   </span>
 
                   {/* 候选字（原生为常规字重，不对高亮项强行加粗） */}

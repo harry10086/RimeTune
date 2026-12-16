@@ -3828,9 +3828,14 @@ pub fn load_unified_config(user_dir: &str) -> UnifiedFullConfig {
     }
 
     if let Some(cpath) = custom_file_path {
+        let is_squirrel_file = cpath.file_name().and_then(|n| n.to_str()) == Some("squirrel.custom.yaml");
+        if is_squirrel_file {
+            style.border_width = 0;
+        }
         if let Ok(c) = fs::read_to_string(&cpath) {
             if let Ok(val) = serde_yaml::from_str::<serde_yaml::Value>(&c) {
                 if let Some(patch) = val.get("patch").and_then(|p| p.as_mapping()) {
+                    let has_legacy_margin_x = patch.contains_key(&serde_yaml::Value::String("style/margin_x".to_string()));
                     // 使用 map 准确合并 flat 和 nested 的 app_options（inline_preedit 未显式指定时继承全局 style.inline_preedit）
                     let mut app_map: std::collections::BTreeMap<String, (bool, Option<bool>)> = std::collections::BTreeMap::new();
 
@@ -3891,7 +3896,29 @@ pub fn load_unified_config(user_dir: &str) -> UnifiedFullConfig {
                                     if let Some(u) = v.as_u64() { style.hilited_corner_radius = u as u32; }
                                 }
                                 "style/border_width" | "style/layout/border_width" | "style/layout/border" | "border_width" => {
-                                    if let Some(u) = v.as_u64() { style.border_width = u as u32; }
+                                    if let Some(u) = v.as_u64() {
+                                        if is_squirrel_file && !has_legacy_margin_x {
+                                            // macOS 鼠须管中 style/border_width 表示窗口水平内边距 (margin_x)
+                                            style.margin_x = u as u32;
+                                        } else if !is_squirrel_file {
+                                            style.border_width = u as u32;
+                                        }
+                                    }
+                                }
+                                "style/border_height" | "border_height" => {
+                                    if let Some(u) = v.as_u64() {
+                                        if is_squirrel_file {
+                                            // macOS 鼠须管中 style/border_height 表示窗口垂直内边距 (margin_y)
+                                            style.margin_y = u as u32;
+                                        }
+                                    }
+                                }
+                                "style/line_spacing" | "line_spacing" => {
+                                    if let Some(u) = v.as_u64() {
+                                        if is_squirrel_file {
+                                            style.candidate_spacing = u as u32;
+                                        }
+                                    }
                                 }
                                 "style/margin_x" | "style/layout/margin_x" | "margin_x" => {
                                     if let Some(u) = v.as_u64() { style.margin_x = u as u32; }
@@ -3971,7 +3998,15 @@ pub fn load_unified_config(user_dir: &str) -> UnifiedFullConfig {
                         if let Some(s) = style_obj.get("font_face").and_then(|v| v.as_str()) { style.font_face = s.to_string(); }
                         if let Some(u) = style_obj.get("font_point").and_then(|v| v.as_u64()) { style.font_point = u as u32; }
                         if let Some(u) = style_obj.get("corner_radius").and_then(|v| v.as_u64()) { style.corner_radius = u as u32; }
-                        if let Some(u) = style_obj.get("border_width").and_then(|v| v.as_u64()) { style.border_width = u as u32; }
+                        if let Some(u) = style_obj.get("border_width").and_then(|v| v.as_u64()) {
+                            if is_squirrel_file { style.margin_x = u as u32; } else { style.border_width = u as u32; }
+                        }
+                        if let Some(u) = style_obj.get("border_height").and_then(|v| v.as_u64()) {
+                            if is_squirrel_file { style.margin_y = u as u32; }
+                        }
+                        if let Some(u) = style_obj.get("line_spacing").and_then(|v| v.as_u64()) {
+                            if is_squirrel_file { style.candidate_spacing = u as u32; }
+                        }
                         if let Some(b) = style_obj.get("inline_preedit").and_then(|v| v.as_bool()) { style.inline_preedit = b; }
                     }
 
@@ -4066,7 +4101,8 @@ pub fn load_unified_config(user_dir: &str) -> UnifiedFullConfig {
                                     }
                                     let idx = ensure_scheme(&mut preset_schemes, sid);
                                     let scheme = &mut preset_schemes[idx];
-                                    let fmt = scheme.color_format.as_deref().unwrap_or("rgba");
+                                    // Rime (Weasel & Squirrel) 未显式声明 color_format 时默认格式为 abgr (0xBBGGRR)，绝不可默认按 rgba 解析否则重载时红蓝反转！
+                                    let fmt = scheme.color_format.as_deref().unwrap_or("abgr");
                                     let color_val = parse_weasel_color(v, fmt).unwrap_or_else(|| hex_color_normalize(v));
                                     match field {
                                         "name" => if let Some(s) = v.as_str() { scheme.name = s.to_string(); },
@@ -4096,7 +4132,7 @@ pub fn load_unified_config(user_dir: &str) -> UnifiedFullConfig {
                             if let Some(sid) = sk.as_str() {
                                 let idx = ensure_scheme(&mut preset_schemes, sid);
                                 let scheme = &mut preset_schemes[idx];
-                                let fmt = scheme.color_format.as_deref().unwrap_or("rgba");
+                                let fmt = scheme.color_format.as_deref().unwrap_or("abgr");
                                 let parse = |v: &serde_yaml::Value| parse_weasel_color(v, fmt).unwrap_or_else(|| hex_color_normalize(v));
                                 if let Some(v) = sv.get("name").and_then(|n| n.as_str()) { scheme.name = v.to_string(); }
                                 if let Some(v) = sv.get("author").and_then(|a| a.as_str()) { scheme.author = v.to_string(); }
@@ -4620,11 +4656,34 @@ pub fn save_unified_config(user_dir: &str, config: UnifiedFullConfig) -> Result<
     if let Some(dark) = &effective_dark_scheme {
         weasel_yaml.push_str(&format!("  \"style/color_scheme_dark\": \"{}\"\n", yaml_escape_str(dark)));
     }
-    weasel_yaml.push_str(&format!("  \"style/font_face\": \"{}\"\n", yaml_escape_str(&config.style.font_face)));
+    let normalize_macos_font_face = |font: &str| -> String {
+        let trimmed = font.trim();
+        match trimmed {
+            "霞鹜文楷" => "LXGW WenKai".to_string(),
+            "霞鹜文楷屏幕阅读版" => "LXGW WenKai Screen".to_string(),
+            "思源黑体" | "思源黑体 CN" => "Source Han Sans SC".to_string(),
+            "思源宋体" | "思源宋体 CN" => "Source Han Serif SC".to_string(),
+            "苹方" | "苹方-简" => "PingFang SC".to_string(),
+            "冬青黑体简体中文" => "Hiragino Sans GB".to_string(),
+            "华文楷体" => "STKaiti".to_string(),
+            "华文宋体" => "STSong".to_string(),
+            "华文黑体" => "STHeiti".to_string(),
+            "华文仿宋" => "STFangsong".to_string(),
+            _ => trimmed.to_string(),
+        }
+    };
+
+    let effective_font_face = if is_macos {
+        normalize_macos_font_face(&config.style.font_face)
+    } else {
+        config.style.font_face.clone()
+    };
+    weasel_yaml.push_str(&format!("  \"style/font_face\": \"{}\"\n", yaml_escape_str(&effective_font_face)));
     weasel_yaml.push_str(&format!("  \"style/font_point\": {}\n", config.style.font_point));
     if let Some(cf) = &config.style.comment_font_face {
         if !cf.trim().is_empty() {
-            weasel_yaml.push_str(&format!("  \"style/comment_font_face\": \"{}\"\n", yaml_escape_str(cf.trim())));
+            let eff_cf = if is_macos { normalize_macos_font_face(cf) } else { cf.trim().to_string() };
+            weasel_yaml.push_str(&format!("  \"style/comment_font_face\": \"{}\"\n", yaml_escape_str(&eff_cf)));
         }
     }
     if let Some(cp) = config.style.comment_font_point {
@@ -4632,34 +4691,50 @@ pub fn save_unified_config(user_dir: &str, config: UnifiedFullConfig) -> Result<
     }
     if let Some(lf) = &config.style.label_font_face {
         if !lf.trim().is_empty() {
-            weasel_yaml.push_str(&format!("  \"style/label_font_face\": \"{}\"\n", yaml_escape_str(lf.trim())));
+            let eff_lf = if is_macos { normalize_macos_font_face(lf) } else { lf.trim().to_string() };
+            weasel_yaml.push_str(&format!("  \"style/label_font_face\": \"{}\"\n", yaml_escape_str(&eff_lf)));
         }
     }
     if let Some(lp) = config.style.label_font_point {
         weasel_yaml.push_str(&format!("  \"style/label_font_point\": {}\n", lp));
     }
-    // 小狼毫原生 layout 节点核心规范（内核布局管理器真正读取的路径）
-    weasel_yaml.push_str(&format!("  \"style/layout/margin_x\": {}\n", config.style.margin_x));
-    weasel_yaml.push_str(&format!("  \"style/layout/margin_y\": {}\n", config.style.margin_y));
-    weasel_yaml.push_str(&format!("  \"style/layout/spacing\": {}\n", config.style.spacing));
-    weasel_yaml.push_str(&format!("  \"style/layout/candidate_spacing\": {}\n", config.style.candidate_spacing));
-    weasel_yaml.push_str(&format!("  \"style/layout/hilited_corner_radius\": {}\n", config.style.hilited_corner_radius));
-    weasel_yaml.push_str(&format!("  \"style/layout/round_corner\": {}\n", config.style.hilited_corner_radius));
-    weasel_yaml.push_str(&format!("  \"style/layout/corner_radius\": {}\n", config.style.corner_radius));
-    weasel_yaml.push_str(&format!("  \"style/layout/border_width\": {}\n", config.style.border_width));
-    weasel_yaml.push_str(&format!("  \"style/layout/border\": {}\n", config.style.border_width));
-    weasel_yaml.push_str(&format!("  \"style/layout/shadow_radius\": {}\n", config.style.shadow_radius));
 
-    // 同时补充顶层 flat 别名（兼容各种小狼毫版本）
-    weasel_yaml.push_str(&format!("  \"style/corner_radius\": {}\n", config.style.corner_radius));
-    weasel_yaml.push_str(&format!("  \"style/hilited_corner_radius\": {}\n", config.style.hilited_corner_radius));
-    weasel_yaml.push_str(&format!("  \"style/border_width\": {}\n", config.style.border_width));
-    weasel_yaml.push_str(&format!("  \"style/margin_x\": {}\n", config.style.margin_x));
-    weasel_yaml.push_str(&format!("  \"style/margin_y\": {}\n", config.style.margin_y));
-    weasel_yaml.push_str(&format!("  \"style/spacing\": {}\n", config.style.spacing));
-    weasel_yaml.push_str(&format!("  \"style/candidate_spacing\": {}\n", config.style.candidate_spacing));
-    weasel_yaml.push_str(&format!("  \"style/shadow_radius\": {}\n", config.style.shadow_radius));
-    weasel_yaml.push_str(&format!("  \"style/inline_preedit\": {}\n", config.style.inline_preedit));
+    if is_macos {
+        // macOS 鼠须管 (Squirrel) 原生布局键名：
+        // - border_width / border_height 对应窗口水平/垂直内边距 (margin_x / margin_y)，而非边框描边宽度
+        // - line_spacing 控制竖排候选词行距，candidate_spacing 控制横排候选词间距
+        weasel_yaml.push_str(&format!("  \"style/corner_radius\": {}\n", config.style.corner_radius));
+        weasel_yaml.push_str(&format!("  \"style/hilited_corner_radius\": {}\n", config.style.hilited_corner_radius));
+        weasel_yaml.push_str(&format!("  \"style/border_width\": {}\n", config.style.margin_x));
+        weasel_yaml.push_str(&format!("  \"style/border_height\": {}\n", config.style.margin_y));
+        weasel_yaml.push_str(&format!("  \"style/spacing\": {}\n", config.style.spacing));
+        weasel_yaml.push_str(&format!("  \"style/line_spacing\": {}\n", config.style.candidate_spacing));
+        weasel_yaml.push_str(&format!("  \"style/candidate_spacing\": {}\n", config.style.candidate_spacing));
+        weasel_yaml.push_str(&format!("  \"style/inline_preedit\": {}\n", config.style.inline_preedit));
+    } else {
+        // 小狼毫原生 layout 节点核心规范（内核布局管理器真正读取的路径）
+        weasel_yaml.push_str(&format!("  \"style/layout/margin_x\": {}\n", config.style.margin_x));
+        weasel_yaml.push_str(&format!("  \"style/layout/margin_y\": {}\n", config.style.margin_y));
+        weasel_yaml.push_str(&format!("  \"style/layout/spacing\": {}\n", config.style.spacing));
+        weasel_yaml.push_str(&format!("  \"style/layout/candidate_spacing\": {}\n", config.style.candidate_spacing));
+        weasel_yaml.push_str(&format!("  \"style/layout/hilited_corner_radius\": {}\n", config.style.hilited_corner_radius));
+        weasel_yaml.push_str(&format!("  \"style/layout/round_corner\": {}\n", config.style.hilited_corner_radius));
+        weasel_yaml.push_str(&format!("  \"style/layout/corner_radius\": {}\n", config.style.corner_radius));
+        weasel_yaml.push_str(&format!("  \"style/layout/border_width\": {}\n", config.style.border_width));
+        weasel_yaml.push_str(&format!("  \"style/layout/border\": {}\n", config.style.border_width));
+        weasel_yaml.push_str(&format!("  \"style/layout/shadow_radius\": {}\n", config.style.shadow_radius));
+
+        // 同时补充顶层 flat 别名（兼容各种小狼毫版本）
+        weasel_yaml.push_str(&format!("  \"style/corner_radius\": {}\n", config.style.corner_radius));
+        weasel_yaml.push_str(&format!("  \"style/hilited_corner_radius\": {}\n", config.style.hilited_corner_radius));
+        weasel_yaml.push_str(&format!("  \"style/border_width\": {}\n", config.style.border_width));
+        weasel_yaml.push_str(&format!("  \"style/margin_x\": {}\n", config.style.margin_x));
+        weasel_yaml.push_str(&format!("  \"style/margin_y\": {}\n", config.style.margin_y));
+        weasel_yaml.push_str(&format!("  \"style/spacing\": {}\n", config.style.spacing));
+        weasel_yaml.push_str(&format!("  \"style/candidate_spacing\": {}\n", config.style.candidate_spacing));
+        weasel_yaml.push_str(&format!("  \"style/shadow_radius\": {}\n", config.style.shadow_radius));
+        weasel_yaml.push_str(&format!("  \"style/inline_preedit\": {}\n", config.style.inline_preedit));
+    }
 
     weasel_yaml.push_str("\n  # 小狼毫系统集成设置\n");
     // 不再向系统注入托盘图标，避免托盘区多出一个相同图标

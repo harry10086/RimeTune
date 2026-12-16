@@ -4,6 +4,24 @@
 
 ---
 
+## v0.3.9
+
+### ✨ 新特性
+* **全平台应用内一键自动下载更新与重启安装**：
+  - 点击「检查软件更新」或启动自动提醒弹窗发现新版本后，自动按当前操作系统与 CPU 架构精准匹配对应安装包（Windows `RimeTune.exe`、macOS `universal.dmg`、Linux `.AppImage` / `.deb` / `.rpm`）；
+  - 新增 **「立即自动下载更新」** 按钮与实时流式下载进度条，内置 **GitHub 直连 → `ghfast.top` → `gh-proxy.com`** 自动镜像回退加速；
+  - **平台原生自动替换重启**：Windows 便携版静默替换 `RimeTune.exe` 并自动重启；macOS（位于 `/Applications/RimeTune.app` 时）静默挂载 DMG、`ditto` 替换、清除隔离属性并自动重启；Linux AppImage 自动替换自身并重启（`.deb`/`.rpm` 自动下载至下载目录并打开）。
+
+### 🐛 问题修复（macOS 鼠须管专项彻底修复）
+* **彻底修复 macOS 鼠须管皮肤重载红蓝通道反转（如抹茶橄榄绿 `#4D7C0F` 变成翠蓝绿 `#0F7C4D`）**：
+  - 修复 `load_unified_config` 在 `color_format` 缺省时误按 `rgba` 解析导致每次保存/重载翻转 R/B 通道的缺陷，现严格遵循 Rime 默认 `abgr` 标准，保存与重载双次往返 100% 零色差；
+* **彻底修复 macOS 鼠须管内边距与竖排候选行距失效（高亮条紧贴窗口边缘）**：
+  - macOS 下写入鼠须管原生布局键名：`style/border_width`（水平内边距 `margin_x`）、`style/border_height`（垂直内边距 `margin_y`）与 `style/line_spacing`（竖排候选行距），不再写入小狼毫专属 `style/layout/*` 或用 `1px` 描边覆盖内边距；
+* **彻底修复 macOS 鼠须管选择中文显示字体名（如「霞鹜文楷」）回退系统默认小字的问题**：
+  - 写入 `squirrel.custom.yaml` 时自动将「霞鹜文楷 / 思源黑体 / 苹方 / 华文楷体」等中文显示名规范化为 macOS CoreText 原生字体族名（如 `LXGW WenKai`、`Source Han Sans SC`），并同步更新 macOS 快捷字体按钮与候选框预览样式。
+
+---
+
 ## v0.3.8
 
 ### 🎨 外观预览与布局对齐

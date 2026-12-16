@@ -436,7 +436,7 @@ hilited_candidate_label_color: 0xFFD9F99D`;
       </div>
 
       {/* 实时渲染预览区 (所见即所得，颜色调整立刻生效) */}
-      <CandidatePreview styleConfig={styleConfig} activeScheme={currentScheme} toggles={toggles} />
+      <CandidatePreview styleConfig={styleConfig} activeScheme={currentScheme} toggles={toggles} platform={env?.platform} />
 
       {/* 选项配置面板 */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '18px' }}>
@@ -1071,8 +1071,9 @@ hilited_candidate_label_color: 0xFFD9F99D`;
                   'PingFang SC',
                   'Hiragino Sans GB',
                   'SF Pro',
-                  '思源黑体',
-                  '霞鹜文楷',
+                  'LXGW WenKai',
+                  'Source Han Sans SC',
+                  'STKaiti',
                   'Menlo',
                   'Monaco',
                   'Fira Code',
@@ -1416,30 +1417,37 @@ hilited_candidate_label_color: 0xFFD9F99D`;
             />
           </div>
 
-          {/* 外边框宽度 */}
-          <div>
+          {/* 外边框宽度（仅 Windows 小狼毫支持描边宽度；macOS 鼠须管由系统原生绘制窗口边缘） */}
+          <div style={env?.platform === 'macos' ? { opacity: 0.5, pointerEvents: 'none' } : undefined}>
             <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
-              <label style={{ fontSize: '13px', color: 'var(--text-muted)', fontWeight: 600 }}>外边框宽度 (border_width)</label>
-              <span style={{ fontSize: '14px', color: '#c084fc', fontWeight: 700 }}>{styleConfig.border_width} px</span>
+              <div>
+                <label style={{ fontSize: '13px', color: 'var(--text-muted)', fontWeight: 600 }}>外边框宽度 (border_width)</label>
+                {env?.platform === 'macos' && (
+                  <div style={{ fontSize: '11px', color: 'var(--text-dim)' }}>macOS 鼠须管不支持独立外描边宽度（上方水平/垂直内边距会自动映射至鼠须管 border_width / border_height）</div>
+                )}
+              </div>
+              <span style={{ fontSize: '14px', color: '#c084fc', fontWeight: 700 }}>{env?.platform === 'macos' ? '原生' : `${styleConfig.border_width} px`}</span>
             </div>
             <input
               type="range"
               min="0"
               max="5"
-              value={styleConfig.border_width}
+              value={env?.platform === 'macos' ? 0 : styleConfig.border_width}
               onChange={(e) => updateStyle({ border_width: parseInt(e.target.value) || 0 })}
               style={{ width: '100%', accentColor: '#c084fc', cursor: 'pointer' }}
             />
           </div>
 
           {/* 窗口弥散投影阴影 */}
-          <div>
+          <div style={env?.platform === 'macos' ? { opacity: 0.5, pointerEvents: 'none' } : undefined}>
             <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
               <div>
                 <label style={{ fontSize: '13px', color: 'var(--text-muted)', fontWeight: 600 }}>窗口投影阴影 (shadow_radius)</label>
-                <div style={{ fontSize: '11px', color: 'var(--text-dim)' }}>窗口周围立体环境光弥散阴影半径</div>
+                <div style={{ fontSize: '11px', color: 'var(--text-dim)' }}>
+                  {env?.platform === 'macos' ? 'macOS 鼠须管自动使用系统原生窗口阴影' : '窗口周围立体环境光弥散阴影半径'}
+                </div>
               </div>
-              <span style={{ fontSize: '14px', color: '#38bdf8', fontWeight: 700 }}>{styleConfig.shadow_radius ?? 0} px</span>
+              <span style={{ fontSize: '14px', color: '#38bdf8', fontWeight: 700 }}>{env?.platform === 'macos' ? '原生' : `${styleConfig.shadow_radius ?? 0} px`}</span>
             </div>
             <input
               type="range"

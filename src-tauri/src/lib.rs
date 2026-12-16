@@ -589,6 +589,103 @@ pub struct UpdateCheckResult {
     pub release_notes: String,
     pub release_url: String,
     pub published_at: String,
+    pub download_url: Option<String>,
+    pub asset_name: Option<String>,
+    pub asset_size: Option<u64>,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
+pub struct UpdateDownloadProgress {
+    pub stage: String,
+    pub downloaded_bytes: u64,
+    pub total_bytes: u64,
+    pub percent: u8,
+    pub message: String,
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
+pub struct UpdateInstallResult {
+    pub auto_restarting: bool,
+    pub saved_path: String,
+    pub message: String,
+}
+
+fn select_release_asset_for_platform(
+    assets: &[serde_json::Value],
+    latest_version: &str,
+) -> (Option<String>, Option<String>, Option<u64>) {
+    let items: Vec<(String, String, u64)> = assets
+        .iter()
+        .filter_map(|a| {
+            let name = a.get("name")?.as_str()?.to_string();
+            let url = a.get("browser_download_url")?.as_str()?.to_string();
+            let size = a.get("size").and_then(|s| s.as_u64()).unwrap_or(0);
+            Some((name, url, size))
+        })
+        .collect();
+
+    let pick = |pred: &dyn Fn(&str) -> bool| -> Option<(String, String, u64)> {
+        items.iter().find(|(name, _, _)| pred(name)).cloned()
+    };
+
+    #[cfg(target_os = "windows")]
+    let chosen = pick(&|n| n.eq_ignore_ascii_case("RimeTune.exe"))
+        .or_else(|| pick(&|n| n.to_ascii_lowercase().ends_with(".exe")))
+        .or_else(|| pick(&|n| n.to_ascii_lowercase().contains("windows") && n.to_ascii_lowercase().ends_with(".zip")));
+
+    #[cfg(target_os = "macos")]
+    let chosen = pick(&|n| n.to_ascii_lowercase().contains("universal") && n.to_ascii_lowercase().ends_with(".dmg"))
+        .or_else(|| pick(&|n| n.to_ascii_lowercase().ends_with(".dmg")));
+
+    #[cfg(target_os = "linux")]
+    let chosen = {
+        let is_arm = std::env::consts::ARCH == "aarch64";
+        let is_appimage = std::env::var("APPIMAGE").is_ok();
+        let is_rpm = std::path::Path::new("/etc/redhat-release").exists();
+        let arch_matches = |n: &str| -> bool {
+            let low = n.to_ascii_lowercase();
+            if is_arm {
+                low.contains("aarch64") || low.contains("arm64")
+            } else {
+                low.contains("amd64") || low.contains("x86_64") || (!low.contains("aarch64") && !low.contains("arm64"))
+            }
+        };
+        if is_appimage {
+            pick(&|n| n.ends_with(".AppImage") && arch_matches(n))
+                .or_else(|| pick(&|n| n.ends_with(".deb") && arch_matches(n)))
+        } else if is_rpm {
+            pick(&|n| n.ends_with(".rpm") && arch_matches(n))
+                .or_else(|| pick(&|n| n.ends_with(".AppImage") && arch_matches(n)))
+        } else {
+            pick(&|n| n.ends_with(".deb") && arch_matches(n))
+                .or_else(|| pick(&|n| n.ends_with(".AppImage") && arch_matches(n)))
+        }
+    };
+
+    if let Some((name, url, size)) = chosen {
+        return (Some(url), Some(name), if size > 0 { Some(size) } else { None });
+    }
+
+    // API 403 限流回退时按固定命名规则推导下载链接
+    let tag = format!("v{}", latest_version.trim_start_matches(['v', 'V']));
+    #[cfg(target_os = "windows")]
+    {
+        let name = "RimeTune.exe".to_string();
+        let url = format!("https://github.com/harry10086/RimeTune/releases/download/{}/{}", tag, name);
+        return (Some(url), Some(name), None);
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let ver = latest_version.trim_start_matches(['v', 'V']);
+        let name = format!("RimeTune_{}_universal.dmg", ver);
+        let url = format!("https://github.com/harry10086/RimeTune/releases/download/{}/{}", tag, name);
+        return (Some(url), Some(name), None);
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let _ = tag;
+        (None, None, None)
+    }
 }
 
 fn is_newer_version(current: &str, latest: &str) -> bool {
@@ -665,6 +762,13 @@ async fn check_for_updates() -> Result<UpdateCheckResult, String> {
                         .to_string();
 
                     let has_update = is_newer_version(&current_version, &latest_version);
+                    let assets = json_val
+                        .get("assets")
+                        .and_then(|v| v.as_array())
+                        .map(|a| a.as_slice())
+                        .unwrap_or(&[]);
+                    let (download_url, asset_name, asset_size) =
+                        select_release_asset_for_platform(assets, &latest_version);
                     return Ok(UpdateCheckResult {
                         current_version,
                         latest_version,
@@ -672,6 +776,9 @@ async fn check_for_updates() -> Result<UpdateCheckResult, String> {
                         release_notes,
                         release_url,
                         published_at,
+                        download_url,
+                        asset_name,
+                        asset_size,
                     });
                 }
             }
@@ -691,6 +798,8 @@ async fn check_for_updates() -> Result<UpdateCheckResult, String> {
         if !tag_name.is_empty() {
             let latest_version = tag_name.trim_start_matches(['v', 'V']).to_string();
             let has_update = is_newer_version(&current_version, &latest_version);
+            let (download_url, asset_name, asset_size) =
+                select_release_asset_for_platform(&[], &latest_version);
             return Ok(UpdateCheckResult {
                 current_version,
                 latest_version,
@@ -698,11 +807,335 @@ async fn check_for_updates() -> Result<UpdateCheckResult, String> {
                 release_notes: String::new(),
                 release_url: final_url,
                 published_at: String::new(),
+                download_url,
+                asset_name,
+                asset_size,
             });
         }
     }
 
     Err("无法连接至 GitHub Releases 服务，请检查网络或稍后重试".to_string())
+}
+
+#[tauri::command]
+async fn download_and_install_update(
+    app: tauri::AppHandle,
+    download_url: String,
+    asset_name: String,
+    latest_version: String,
+) -> Result<UpdateInstallResult, String> {
+    use futures_util::StreamExt;
+    use std::io::Write;
+    use tauri::{Emitter, Manager};
+
+    let emit_progress = |stage: &str, downloaded: u64, total: u64, message: String| {
+        let percent = if total > 0 {
+            ((downloaded.saturating_mul(100)) / total).min(100) as u8
+        } else {
+            0
+        };
+        let _ = app.emit(
+            "update-download-progress",
+            UpdateDownloadProgress {
+                stage: stage.to_string(),
+                downloaded_bytes: downloaded,
+                total_bytes: total,
+                percent,
+                message,
+            },
+        );
+    };
+
+    let current_version = env!("CARGO_PKG_VERSION").to_string();
+    let client = reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(15))
+        .timeout(std::time::Duration::from_secs(300))
+        .user_agent(format!("RimeTune/{}", current_version))
+        .build()
+        .map_err(|e| format!("初始化下载客户端失败: {}", e))?;
+
+    // 支持 GitHub 直连与国内镜像自动回退
+    let candidate_urls = vec![
+        ("GitHub 直连", download_url.clone()),
+        ("镜像加速 1", format!("https://ghfast.top/{}", download_url)),
+        ("镜像加速 2", format!("https://gh-proxy.com/{}", download_url)),
+    ];
+
+    // 确定临时下载目标路径
+    let temp_download_dir = std::env::temp_dir().join("rimetune_update");
+    let _ = std::fs::create_dir_all(&temp_download_dir);
+    let safe_name = std::path::Path::new(&asset_name)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("RimeTune_update.bin");
+    let temp_file_path = temp_download_dir.join(format!("{}.part", safe_name));
+
+    let mut download_ok = false;
+    let mut last_err = String::from("下载失败");
+
+    for (label, url) in &candidate_urls {
+        emit_progress(
+            "downloading",
+            0,
+            0,
+            format!("正在通过 {} 连接下载 {}...", label, safe_name),
+        );
+
+        let resp = match client.get(url).send().await {
+            Ok(r) if r.status().is_success() => r,
+            Ok(r) => {
+                last_err = format!("{} 返回 HTTP {}", label, r.status());
+                continue;
+            }
+            Err(e) => {
+                last_err = format!("{} 连接失败: {}", label, e);
+                continue;
+            }
+        };
+
+        let total = resp.content_length().unwrap_or(0);
+        let mut file = std::fs::File::create(&temp_file_path)
+            .map_err(|e| format!("创建临时下载文件失败: {}", e))?;
+        let mut stream = resp.bytes_stream();
+        let mut downloaded: u64 = 0;
+        let mut last_emit = std::time::Instant::now();
+        let mut stream_failed = false;
+
+        while let Some(chunk) = stream.next().await {
+            match chunk {
+                Ok(bytes) => {
+                    if let Err(e) = file.write_all(&bytes) {
+                        last_err = format!("写入临时文件失败: {}", e);
+                        stream_failed = true;
+                        break;
+                    }
+                    downloaded += bytes.len() as u64;
+                    if last_emit.elapsed() >= std::time::Duration::from_millis(80) || (total > 0 && downloaded >= total) {
+                        let mb_done = downloaded as f64 / (1024.0 * 1024.0);
+                        let msg = if total > 0 {
+                            let mb_total = total as f64 / (1024.0 * 1024.0);
+                            format!("正在下载 {} ({:.1} MB / {:.1} MB)...", safe_name, mb_done, mb_total)
+                        } else {
+                            format!("正在下载 {} ({:.1} MB)...", safe_name, mb_done)
+                        };
+                        emit_progress("downloading", downloaded, total, msg);
+                        last_emit = std::time::Instant::now();
+                    }
+                }
+                Err(e) => {
+                    last_err = format!("{} 下载中断: {}", label, e);
+                    stream_failed = true;
+                    break;
+                }
+            }
+        }
+
+        let _ = file.flush();
+        drop(file);
+
+        // 校验文件大小 > 500KB，防止下载到错误页面覆盖主程序
+        if !stream_failed && downloaded > 500 * 1024 {
+            download_ok = true;
+            emit_progress("installing", downloaded, downloaded, "下载完成，正在准备更新安装...".to_string());
+            break;
+        } else if !stream_failed {
+            last_err = format!("{} 下载的文件异常过小 ({} bytes)", label, downloaded);
+        }
+    }
+
+    if !download_ok {
+        let _ = std::fs::remove_file(&temp_file_path);
+        return Err(format!("自动下载更新失败（{}），请尝试点击「GitHub 页面」手动下载", last_err));
+    }
+
+    // 平台原生安装与自动重启
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+
+        let current_exe = std::env::current_exe()
+            .map_err(|e| format!("无法获取当前程序路径: {}", e))?;
+        let new_exe = current_exe.with_extension("exe.new");
+
+        // 尝试将新版本移动到当前 exe 同目录；若无写权限则放到下载目录并打开文件夹
+        if std::fs::copy(&temp_file_path, &new_exe).is_ok() {
+            let _ = std::fs::remove_file(&temp_file_path);
+            let pid = std::process::id();
+            let script_path = std::env::temp_dir().join(format!("rimetune_updater_{}.cmd", pid));
+            let script_content = format!(
+                "@echo off\r\n\
+                 chcp 65001 >nul\r\n\
+                 set \"PID={pid}\"\r\n\
+                 set \"NEW={new_exe}\"\r\n\
+                 set \"CUR={cur_exe}\"\r\n\
+                 for /L %%i in (1,1,30) do (\r\n\
+                   tasklist /FI \"PID eq %PID%\" 2>nul | find \"%PID%\" >nul || goto :replace\r\n\
+                   timeout /t 1 /nobreak >nul\r\n\
+                 )\r\n\
+                 :replace\r\n\
+                 move /Y \"%NEW%\" \"%CUR%\" >nul 2>&1\r\n\
+                 if exist \"%CUR%\" start \"\" \"%CUR%\"\r\n\
+                 del \"%~f0\" >nul 2>&1\r\n",
+                pid = pid,
+                new_exe = new_exe.display(),
+                cur_exe = current_exe.display(),
+            );
+            std::fs::write(&script_path, script_content)
+                .map_err(|e| format!("创建更新替换脚本失败: {}", e))?;
+
+            let mut cmd = std::process::Command::new("cmd");
+            cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+            cmd.args(["/C", &script_path.to_string_lossy()]);
+            cmd.spawn()
+                .map_err(|e| format!("启动自动更新脚本失败: {}", e))?;
+
+            emit_progress("restarting", 100, 100, format!("即将自动替换并重启至 v{}...", latest_version));
+            let app_clone = app.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(450));
+                app_clone.exit(0);
+            });
+
+            return Ok(UpdateInstallResult {
+                auto_restarting: true,
+                saved_path: current_exe.to_string_lossy().to_string(),
+                message: format!("已下载 v{}，正在自动替换并重启 RimeTune...", latest_version),
+            });
+        } else {
+            let fallback_dir = app.path().download_dir().unwrap_or_else(|_| std::env::temp_dir());
+            let fallback_file = fallback_dir.join(format!("RimeTune_v{}.exe", latest_version));
+            let _ = std::fs::rename(&temp_file_path, &fallback_file)
+                .or_else(|_| std::fs::copy(&temp_file_path, &fallback_file).map(|_| ()));
+            let _ = std::process::Command::new("explorer")
+                .args(["/select,", &fallback_file.to_string_lossy()])
+                .spawn();
+            emit_progress("done", 100, 100, "当前目录无写权限，已下载至下载文件夹".to_string());
+            return Ok(UpdateInstallResult {
+                auto_restarting: false,
+                saved_path: fallback_file.to_string_lossy().to_string(),
+                message: format!("已下载至 {}，请手动替换当前程序", fallback_file.display()),
+            });
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        let downloads_dir = app.path().download_dir().unwrap_or_else(|_| std::env::temp_dir());
+        let dmg_path = downloads_dir.join(safe_name);
+        let _ = std::fs::remove_file(&dmg_path);
+        std::fs::rename(&temp_file_path, &dmg_path)
+            .or_else(|_| std::fs::copy(&temp_file_path, &dmg_path).map(|_| ()))
+            .map_err(|e| format!("保存 macOS 安装包失败: {}", e))?;
+        let _ = std::fs::remove_file(&temp_file_path);
+
+        let current_exe = std::env::current_exe().unwrap_or_default();
+        let in_applications = current_exe
+            .to_string_lossy()
+            .contains("/Applications/RimeTune.app/Contents/MacOS/");
+
+        if in_applications {
+            let pid = std::process::id();
+            let mnt_dir = format!("/tmp/rimetune_mnt_{}", pid);
+            let script = format!(
+                "while kill -0 {pid} 2>/dev/null; do sleep 0.3; done; \
+                 mkdir -p '{mnt}'; \
+                 if hdiutil attach -nobrowse -quiet -mountpoint '{mnt}' '{dmg}'; then \
+                   if [ -d '{mnt}/RimeTune.app' ]; then \
+                     rm -rf /Applications/RimeTune.app && \
+                     ditto '{mnt}/RimeTune.app' /Applications/RimeTune.app && \
+                     xattr -cr /Applications/RimeTune.app 2>/dev/null || true; \
+                   fi; \
+                   hdiutil detach '{mnt}' -quiet 2>/dev/null || true; \
+                   rmdir '{mnt}' 2>/dev/null || true; \
+                   open -n /Applications/RimeTune.app; \
+                 else \
+                   open '{dmg}'; \
+                 fi",
+                pid = pid,
+                mnt = mnt_dir,
+                dmg = dmg_path.to_string_lossy().replace('\'', "'\\''"),
+            );
+            let _ = std::process::Command::new("/bin/sh")
+                .args(["-c", &script])
+                .spawn();
+
+            emit_progress("restarting", 100, 100, format!("正在自动替换 /Applications/RimeTune.app 并重启至 v{}...", latest_version));
+            let app_clone = app.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(450));
+                app_clone.exit(0);
+            });
+
+            return Ok(UpdateInstallResult {
+                auto_restarting: true,
+                saved_path: dmg_path.to_string_lossy().to_string(),
+                message: format!("已下载 v{}，正在自动安装并重启 RimeTune...", latest_version),
+            });
+        } else {
+            let _ = std::process::Command::new("open").arg(&dmg_path).spawn();
+            emit_progress("done", 100, 100, "已下载并自动打开 DMG 安装包".to_string());
+            return Ok(UpdateInstallResult {
+                auto_restarting: false,
+                saved_path: dmg_path.to_string_lossy().to_string(),
+                message: format!("已下载至 {} 并自动打开，请将 RimeTune 拖入 Applications 完成更新", dmg_path.display()),
+            });
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        if let Ok(appimage_path) = std::env::var("APPIMAGE") {
+            if safe_name.ends_with(".AppImage") {
+                use std::os::unix::fs::PermissionsExt;
+                let target_path = std::path::PathBuf::from(&appimage_path);
+                let new_path = target_path.with_extension("AppImage.new");
+                if std::fs::copy(&temp_file_path, &new_path).is_ok() {
+                    let _ = std::fs::remove_file(&temp_file_path);
+                    let _ = std::fs::set_permissions(&new_path, std::fs::Permissions::from_mode(0o755));
+                    let pid = std::process::id();
+                    let script = format!(
+                        "while kill -0 {pid} 2>/dev/null; do sleep 0.3; done; \
+                         mv -f '{new_p}' '{cur_p}' && chmod +x '{cur_p}' && nohup '{cur_p}' >/dev/null 2>&1 &",
+                        pid = pid,
+                        new_p = new_path.to_string_lossy().replace('\'', "'\\''"),
+                        cur_p = target_path.to_string_lossy().replace('\'', "'\\''"),
+                    );
+                    let _ = std::process::Command::new("/bin/sh")
+                        .args(["-c", &script])
+                        .spawn();
+
+                    emit_progress("restarting", 100, 100, format!("正在自动替换 AppImage 并重启至 v{}...", latest_version));
+                    let app_clone = app.clone();
+                    std::thread::spawn(move || {
+                        std::thread::sleep(std::time::Duration::from_millis(450));
+                        app_clone.exit(0);
+                    });
+
+                    return Ok(UpdateInstallResult {
+                        auto_restarting: true,
+                        saved_path: target_path.to_string_lossy().to_string(),
+                        message: format!("已下载 v{}，正在自动替换并重启 RimeTune...", latest_version),
+                    });
+                }
+            }
+        }
+
+        let downloads_dir = app.path().download_dir().unwrap_or_else(|_| std::env::temp_dir());
+        let dest_path = downloads_dir.join(safe_name);
+        let _ = std::fs::remove_file(&dest_path);
+        std::fs::rename(&temp_file_path, &dest_path)
+            .or_else(|_| std::fs::copy(&temp_file_path, &dest_path).map(|_| ()))
+            .map_err(|e| format!("保存安装包失败: {}", e))?;
+        let _ = std::fs::remove_file(&temp_file_path);
+        let _ = std::process::Command::new("xdg-open").arg(&downloads_dir).spawn();
+
+        emit_progress("done", 100, 100, format!("已下载安装包至 {}", dest_path.display()));
+        Ok(UpdateInstallResult {
+            auto_restarting: false,
+            saved_path: dest_path.to_string_lossy().to_string(),
+            message: format!("已下载至 {}，请双击或使用包管理器安装更新", dest_path.display()),
+        })
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -805,6 +1238,7 @@ pub fn run() {
             get_typing_stats_status,
             set_typing_stats_enabled,
             check_for_updates,
+            download_and_install_update,
             install_linux_plugins,
             get_system_applications,
             get_schema_store_catalog,
@@ -1806,5 +2240,79 @@ reduce_english_filter:
         assert!(reloaded_ice_state.toggles.pin_cand_rules.is_empty());
 
         let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_macos_squirrel_color_and_layout_roundtrip() {
+        let base_dir = std::env::temp_dir().join(format!(
+            "rimetune_test_macos_squirrel_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let temp_dir = base_dir.join("Library/Rime");
+        std::fs::create_dir_all(&temp_dir).unwrap();
+        let u_str = temp_dir.to_str().unwrap();
+
+        let mut cfg = patcher::load_unified_config(u_str);
+        cfg.style.horizontal = false;
+        cfg.style.color_scheme = "matcha".to_string();
+        cfg.style.font_face = "霞鹜文楷".to_string();
+        cfg.style.font_point = 20;
+        cfg.style.margin_x = 12;
+        cfg.style.margin_y = 3;
+        cfg.style.candidate_spacing = 4;
+        cfg.style.corner_radius = 8;
+        cfg.style.hilited_corner_radius = 4;
+        cfg.style.border_width = 1;
+        cfg.preset_schemes.push(patcher::ColorSchemeItem {
+            id: "matcha".to_string(),
+            name: "抹茶/matcha".to_string(),
+            author: "AIME".to_string(),
+            color_format: Some("argb".to_string()),
+            back_color: "#F4F9F1".to_string(),
+            text_color: "#4D7C0F".to_string(),
+            label_color: "#9CB88A".to_string(),
+            candidate_text_color: "#1A2E05".to_string(),
+            hilited_text_color: "#365314".to_string(),
+            hilited_back_color: "#65A30D".to_string(),
+            hilited_candidate_text_color: Some("#F7FEE7".to_string()),
+            hilited_candidate_back_color: Some("#4D7C0F".to_string()),
+            hilited_comment_text_color: Some("#D9F99D".to_string()),
+            hilited_mark_color: None,
+            shadow_color: None,
+            border_color: "#4D7C0F".to_string(),
+            comment_text_color: "#84A36B".to_string(),
+        });
+
+        // 第 1 次保存：应输出 macOS 鼠须管原生 ABGR (0x0f7c4d)、英文 CoreText 字体名以及 border_width/border_height/line_spacing
+        patcher::save_unified_config(u_str, cfg).unwrap();
+        let sq_yaml = std::fs::read_to_string(temp_dir.join("squirrel.custom.yaml")).unwrap();
+        assert!(sq_yaml.contains(r#""style/candidate_list_layout": stacked"#));
+        assert!(sq_yaml.contains(r#""style/font_face": "LXGW WenKai""#));
+        assert!(sq_yaml.contains(r#""style/border_width": 12"#));
+        assert!(sq_yaml.contains(r#""style/border_height": 3"#));
+        assert!(sq_yaml.contains(r#""style/line_spacing": 4"#));
+        assert!(sq_yaml.contains(r#""preset_color_schemes/matcha/hilited_candidate_back_color": 0x0f7c4d"#));
+
+        // 重载并第 2 次保存：绝不可发生红蓝反转 (#4D7C0F 必须保持 #4D7C0F，文件必须保持 0x0f7c4d)
+        let reloaded1 = patcher::load_unified_config(u_str);
+        assert_eq!(reloaded1.style.margin_x, 12);
+        assert_eq!(reloaded1.style.margin_y, 3);
+        assert_eq!(reloaded1.style.candidate_spacing, 4);
+        assert_eq!(reloaded1.style.border_width, 0);
+        let matcha1 = reloaded1.preset_schemes.iter().find(|s| s.id == "matcha").unwrap();
+        assert_eq!(matcha1.hilited_candidate_back_color.as_deref(), Some("#4D7C0F"));
+
+        patcher::save_unified_config(u_str, reloaded1).unwrap();
+        let sq_yaml2 = std::fs::read_to_string(temp_dir.join("squirrel.custom.yaml")).unwrap();
+        assert!(
+            sq_yaml2.contains(r#""preset_color_schemes/matcha/hilited_candidate_back_color": 0x0f7c4d"#),
+            "二次保存后颜色绝不可红蓝反转，实际内容:\n{}",
+            sq_yaml2
+        );
+
+        let _ = std::fs::remove_dir_all(&base_dir);
     }
 }
