@@ -16,7 +16,7 @@
 * **彻底修复 macOS 鼠须管皮肤重载红蓝通道反转（如抹茶橄榄绿 `#4D7C0F` 变成翠蓝绿 `#0F7C4D`）**：
   - 修复 `load_unified_config` 在 `color_format` 缺省时误按 `rgba` 解析导致每次保存/重载翻转 R/B 通道的缺陷，现严格遵循 Rime 默认 `abgr` 标准，保存与重载双次往返 100% 零色差；
 * **彻底修复 macOS 鼠须管内边距与竖排候选行距失效（高亮条紧贴窗口边缘）**：
-  - macOS 下写入鼠须管原生布局键名：`style/border_width`（水平内边距 `margin_x`）、`style/border_height`（垂直内边距 `margin_y`）与 `style/line_spacing`（竖排候选行距），不再写入小狼毫专属 `style/layout/*` 或用 `1px` 描边覆盖内边距；
+  - macOS 下写入鼠须管原生布局键名：`style/border_width`（水平内边距 `margin_x`）、`style/border_height`（垂直内边距 `margin_y`）与 `style/line_spacing`（竖排候选行距），并将 `border_color` 与 `back_color` 保持一致以呈现纯净内边距留白，同时 macOS 候选框预览字号与行内间距 1:1 对齐真实渲染；
 * **彻底修复 macOS 鼠须管选择中文显示字体名（如「霞鹜文楷」）回退系统默认小字的问题**：
   - 写入 `squirrel.custom.yaml` 时自动将「霞鹜文楷 / 思源黑体 / 苹方 / 华文楷体」等中文显示名规范化为 macOS CoreText 原生字体族名（如 `LXGW WenKai`、`Source Han Sans SC`），并同步更新 macOS 快捷字体按钮与候选框预览样式。
 

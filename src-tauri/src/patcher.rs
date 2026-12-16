@@ -4830,7 +4830,11 @@ pub fn save_unified_config(user_dir: &str, config: UnifiedFullConfig) -> Result<
                 weasel_yaml.push_str(&format!("  \"preset_color_schemes/{}/shadow_color\": {}\n", sid, to_weasel_hex_formatted(shadow, fmt)));
             }
 
-            weasel_yaml.push_str(&format!("  \"preset_color_schemes/{}/border_color\": {}\n", sid, to_weasel_hex_formatted(&curr.border_color, fmt)));
+            // macOS 鼠须管中 border_color 会填充整个 border_width × border_height 内边距区域（而非 1px 描边线）；
+            // 若直接写入深色 border_color 且用户设置了较大 margin_x/margin_y，会变成一圈极粗的实心色块边框，
+            // 因此 macOS 下将 border_color 与 back_color 保持一致，使 margin_x/margin_y 呈现为纯净窗口内边距。
+            let effective_border_color = if is_macos { &curr.back_color } else { &curr.border_color };
+            weasel_yaml.push_str(&format!("  \"preset_color_schemes/{}/border_color\": {}\n", sid, to_weasel_hex_formatted(effective_border_color, fmt)));
             weasel_yaml.push_str(&format!("  \"preset_color_schemes/{}/comment_text_color\": {}\n", sid, to_weasel_hex_formatted(&curr.comment_text_color, fmt)));
         }
     }

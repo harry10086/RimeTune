@@ -52,6 +52,9 @@ export const CandidatePreview: React.FC<CandidatePreviewProps> = ({
   const effectiveFontPoint = styleConfig.font_point ?? 14;
   const effectiveLabelPoint = styleConfig.label_font_point ?? Math.max(10, effectiveFontPoint - 1);
   const effectiveCommentPoint = styleConfig.comment_font_point ?? Math.max(10, effectiveFontPoint - 1);
+  // macOS AppKit/CoreText 中 1pt === 1 逻辑像素 (CSS px)，而 CSS 的 pt 会按 96/72 = 1.333x 放大；
+  // Windows 96 DPI 下使用原生 pt 与小狼毫对齐，macOS 下使用 px 与鼠须管真实渲染字号 1:1 对齐。
+  const fontUnit = isMacos ? 'px' : 'pt';
 
   const previewFontFamily = (() => {
     const f = (styleConfig.font_face || '').trim();
@@ -64,7 +67,11 @@ export const CandidatePreview: React.FC<CandidatePreviewProps> = ({
 
   const containerStyle: React.CSSProperties = {
     backgroundColor: currentScheme.back_color,
-    border: borderWidth > 0 ? `${borderWidth}px solid ${currentScheme.border_color}` : 'none',
+    border: isMacos
+      ? '1px solid rgba(0, 0, 0, 0.14)'
+      : borderWidth > 0
+        ? `${borderWidth}px solid ${currentScheme.border_color}`
+        : 'none',
     borderRadius: `${cornerRadius}px`,
     fontFamily: previewFontFamily,
     boxShadow: isMacos
@@ -186,7 +193,7 @@ export const CandidatePreview: React.FC<CandidatePreviewProps> = ({
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                <span style={{ fontSize: `${effectiveLabelPoint}pt`, color: currentScheme.text_color, fontWeight: 500 }}>
+                <span style={{ fontSize: `${effectiveLabelPoint}${fontUnit}`, color: currentScheme.text_color, fontWeight: 500 }}>
                   wu
                 </span>
                 <span
@@ -197,7 +204,7 @@ export const CandidatePreview: React.FC<CandidatePreviewProps> = ({
                     padding: '1px 6px',
                     borderRadius: '4px',
                     fontWeight: 500,
-                    fontSize: `${effectiveFontPoint}pt`,
+                    fontSize: `${effectiveFontPoint}${fontUnit}`,
                   }}
                 >
                   song
@@ -241,14 +248,14 @@ export const CandidatePreview: React.FC<CandidatePreviewProps> = ({
                   style={{
                     display: 'flex',
                     alignItems: 'center',
-                    gap: '6px',
-                    padding: '7px 12px',
+                    gap: isMacos ? '4px' : '6px',
+                    padding: isMacos ? '3px 8px' : '7px 12px',
                     borderRadius: `${effectiveHilitedRadius}px`,
                     backgroundColor: candBack,
                     color: candText,
                     cursor: 'pointer',
-                    fontSize: `${effectiveFontPoint}pt`,
-                    lineHeight: 1.3,
+                    fontSize: `${effectiveFontPoint}${fontUnit}`,
+                    lineHeight: isMacos ? 1.25 : 1.3,
                     whiteSpace: 'nowrap',
                   }}
                 >
@@ -271,7 +278,7 @@ export const CandidatePreview: React.FC<CandidatePreviewProps> = ({
                   <span
                     style={{
                       fontFamily: styleConfig.label_font_face || styleConfig.font_face || 'inherit',
-                      fontSize: `${effectiveLabelPoint}pt`,
+                      fontSize: `${effectiveLabelPoint}${fontUnit}`,
                       color: candLabel,
                     }}
                   >
@@ -292,7 +299,7 @@ export const CandidatePreview: React.FC<CandidatePreviewProps> = ({
                     <span
                       style={{
                         fontFamily: styleConfig.comment_font_face || styleConfig.font_face || 'inherit',
-                        fontSize: `${effectiveCommentPoint}pt`,
+                        fontSize: `${effectiveCommentPoint}${fontUnit}`,
                         color: candComment,
                         marginLeft: '4px',
                       }}
