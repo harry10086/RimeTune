@@ -17,8 +17,9 @@
   - 修复 `load_unified_config` 在 `color_format` 缺省时误按 `rgba` 解析导致每次保存/重载翻转 R/B 通道的缺陷，现严格遵循 Rime 默认 `abgr` 标准，保存与重载双次往返 100% 零色差；
 * **彻底修复 macOS 鼠须管内边距与竖排候选行距失效（高亮条紧贴窗口边缘）**：
   - macOS 下写入鼠须管原生布局键名：`style/border_width`（水平内边距 `margin_x`）、`style/border_height`（垂直内边距 `margin_y`）与 `style/line_spacing`（竖排候选行距），并将 `border_color` 与 `back_color` 保持一致以呈现纯净内边距留白，同时 macOS 候选框预览字号与行内间距 1:1 对齐真实渲染；
-* **彻底修复 macOS 鼠须管选择中文显示字体名（如「霞鹜文楷」）回退系统默认小字的问题**：
-  - 写入 `squirrel.custom.yaml` 时自动将「霞鹜文楷 / 思源黑体 / 苹方 / 华文楷体」等中文显示名规范化为 macOS CoreText 原生字体族名（如 `LXGW WenKai`、`Source Han Sans SC`），并同步更新 macOS 快捷字体按钮与候选框预览样式。
+* **彻底修复 macOS 鼠须管字体扫描与字体库列表截断问题**：
+  - macOS 下升级为调用原生 AppKit `NSFontManager.availableFontFamilies` 获取精确字体族名（完整涵盖系统内置中文字体 `Songti SC` / `Kaiti SC` / `Heiti SC` 与 `~/Library/Fonts` 用户字体），同时写入 `squirrel.custom.yaml` 时自动规范化「霞鹜文楷 / 思源黑体 / 苹方 / 华文楷体」等中文显示名；
+  - 移除系统字体库前 80 条截断限制（解决列表只排到 `D` 且多为纯英文字体的问题），新增 **「中文字体 / 全部字体」** 切换标签并将中文字体置顶排序，避免选中纯英文字体导致汉字无变化。
 
 ---
 

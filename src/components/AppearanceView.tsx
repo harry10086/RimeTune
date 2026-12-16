@@ -50,6 +50,7 @@ export const AppearanceView: React.FC<AppearanceViewProps> = ({
   const [systemFonts, setSystemFonts] = useState<string[]>([]);
   const [fontSearch, setFontSearch] = useState('');
   const [showFontPicker, setShowFontPicker] = useState(false);
+  const [fontFilterMode, setFontFilterMode] = useState<'cjk' | 'all'>('cjk');
   const [resetToast, setResetToast] = useState(false);
   const [successToast, setSuccessToast] = useState<string | null>(null);
   const [confirmingDeleteId, setConfirmingDeleteId] = useState<string | null>(null);
@@ -91,11 +92,76 @@ export const AppearanceView: React.FC<AppearanceViewProps> = ({
       .catch((err) => console.error('Failed to load system fonts:', err));
   }, []);
 
+  const isLikelyCjkFont = (name: string): boolean => {
+    if (/[\u4e00-\u9fff]/.test(name)) return true;
+    const low = name.toLowerCase();
+    return (
+      low.includes('pingfang') ||
+      low.includes('hiragino') ||
+      low.includes('songti') ||
+      low.includes('kaiti') ||
+      low.includes('heiti') ||
+      low.includes('yuanti') ||
+      low.includes('stsong') ||
+      low.includes('stkaiti') ||
+      low.includes('stheiti') ||
+      low.includes('stfangsong') ||
+      low.includes('lxgw') ||
+      low.includes('source han') ||
+      low.includes('noto sans cjk') ||
+      low.includes('noto serif cjk') ||
+      low.includes('noto sans sc') ||
+      low.includes('noto serif sc') ||
+      low.includes('yahei') ||
+      low.includes('simsun') ||
+      low.includes('simhei') ||
+      low.includes('fangsong') ||
+      low.includes('dengxian') ||
+      low.includes('harmonyos') ||
+      low.includes('wenquanyi') ||
+      low.includes('biaukai') ||
+      low.includes('lisong') ||
+      low.includes('lihei') ||
+      low.includes('wawati') ||
+      low.includes('xingkai') ||
+      low.includes('baoli') ||
+      low.includes('libian') ||
+      low.includes('weibei') ||
+      low.includes('hannotate') ||
+      low.includes('hanzipen') ||
+      low.includes('lantinghei') ||
+      low.includes('yuppy') ||
+      low.includes('sarasa') ||
+      low.includes('maple') ||
+      low.includes('misans') ||
+      low.includes('alibaba') ||
+      low.includes(' sc') ||
+      low.includes(' tc') ||
+      low.includes(' cn') ||
+      low.includes(' cjk')
+    );
+  };
+
+  const cjkFontsCount = useMemo(
+    () => systemFonts.filter((f) => isLikelyCjkFont(f)).length,
+    [systemFonts]
+  );
+
   const filteredFonts = useMemo(() => {
-    if (!fontSearch.trim()) return systemFonts.slice(0, 80);
-    const q = fontSearch.toLowerCase();
-    return systemFonts.filter((f) => f.toLowerCase().includes(q));
-  }, [systemFonts, fontSearch]);
+    const q = fontSearch.trim().toLowerCase();
+    const base = q
+      ? systemFonts.filter((f) => f.toLowerCase().includes(q))
+      : fontFilterMode === 'cjk'
+        ? systemFonts.filter((f) => isLikelyCjkFont(f))
+        : systemFonts;
+    // 中文字体排在前面，其余按字母序完整展示（不再截断前 80 条）
+    return [...base].sort((a, b) => {
+      const aCjk = isLikelyCjkFont(a) ? 0 : 1;
+      const bCjk = isLikelyCjkFont(b) ? 0 : 1;
+      if (aCjk !== bCjk) return aCjk - bCjk;
+      return a.localeCompare(b, 'zh-CN', { sensitivity: 'base' });
+    });
+  }, [systemFonts, fontSearch, fontFilterMode]);
   const isLinux = env?.platform === 'linux';
 
   const currentScheme = presetSchemes.find(
@@ -942,7 +1008,7 @@ hilited_candidate_label_color: 0xFFD9F99D`;
               </div>
 
               <div style={{ fontSize: '12px', color: 'var(--text-muted)', lineHeight: '1.6' }}>
-                💡 <strong>提示：</strong>通常只需选择<strong>单个主字体</strong>（直接点击下方字体卡片即可一键切换）。Rime 各宿主端（如小狼毫、鼠须管）亦高级支持用逗号分隔的中西文回退链（如 <span className="mono" style={{ color: '#38bdf8' }}>Segoe UI, Microsoft YaHei UI</span>）。
+                💡 <strong>提示：</strong>请优先选择<strong>支持中文字符集的字体</strong>（纯英文字体如 Arial、Avenir、Menlo 仅改变英文字母和数字，汉字会自动回退系统默认字体）。Rime 亦支持用逗号分隔的中西文回退链（如 <span className="mono" style={{ color: '#38bdf8' }}>Segoe UI, Microsoft YaHei UI</span>）。
               </div>
             </div>
 
@@ -989,6 +1055,49 @@ hilited_candidate_label_color: 0xFFD9F99D`;
                     </button>
                   )}
                 </div>
+
+                {/* 中文字体 / 全部字体快速切换，避免被大量纯英文字体淹没 */}
+                {!fontSearch.trim() && (
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
+                    <div style={{ display: 'inline-flex', gap: '6px' }}>
+                      <button
+                        type="button"
+                        onClick={() => setFontFilterMode('cjk')}
+                        style={{
+                          padding: '3px 10px',
+                          borderRadius: '6px',
+                          fontSize: '11px',
+                          fontWeight: fontFilterMode === 'cjk' ? 700 : 500,
+                          cursor: 'pointer',
+                          backgroundColor: fontFilterMode === 'cjk' ? 'var(--accent-glow)' : 'var(--bg-tertiary)',
+                          color: fontFilterMode === 'cjk' ? 'var(--accent)' : 'var(--text-muted)',
+                          border: fontFilterMode === 'cjk' ? '1px solid var(--border-accent)' : '1px solid var(--border)',
+                        }}
+                      >
+                        中文字体 ({cjkFontsCount})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setFontFilterMode('all')}
+                        style={{
+                          padding: '3px 10px',
+                          borderRadius: '6px',
+                          fontSize: '11px',
+                          fontWeight: fontFilterMode === 'all' ? 700 : 500,
+                          cursor: 'pointer',
+                          backgroundColor: fontFilterMode === 'all' ? 'var(--accent-glow)' : 'var(--bg-tertiary)',
+                          color: fontFilterMode === 'all' ? 'var(--accent)' : 'var(--text-muted)',
+                          border: fontFilterMode === 'all' ? '1px solid var(--border-accent)' : '1px solid var(--border)',
+                        }}
+                      >
+                        全部字体 ({systemFonts.length})
+                      </button>
+                    </div>
+                    <span style={{ fontSize: '11px', color: 'var(--text-dim)' }}>
+                      共显示 {filteredFonts.length} 款 · 可滚动查看 A–Z 全部字体
+                    </span>
+                  </div>
+                )}
 
                 {/* 独立滚动包裹容器：避免 macOS WKWebView 中 CSS Grid 直接设置 maxHeight + overflowY 导致隐式行高被压缩重叠 */}
                 <div
@@ -1069,15 +1178,15 @@ hilited_candidate_label_color: 0xFFD9F99D`;
                   'JetBrains Mono',
                 ] : env?.platform === 'macos' ? [
                   'PingFang SC',
+                  'Songti SC',
+                  'Kaiti SC',
+                  'Heiti SC',
                   'Hiragino Sans GB',
-                  'SF Pro',
+                  'STKaiti',
+                  'STSong',
                   'LXGW WenKai',
                   'Source Han Sans SC',
-                  'STKaiti',
                   'Menlo',
-                  'Monaco',
-                  'Fira Code',
-                  'JetBrains Mono',
                 ] : [
                   'Microsoft YaHei UI',
                   'HarmonyOS Sans SC',

@@ -1481,28 +1481,73 @@ pub fn enumerate_system_fonts() -> Vec<String> {
 
     #[cfg(target_os = "macos")]
     {
-        for dir in &["/Library/Fonts", "/System/Library/Fonts", "/System/Library/Fonts/Supplemental"] {
-            if let Ok(entries) = std::fs::read_dir(dir) {
-                for entry in entries.flatten() {
-                    let path = entry.path();
-                    if !path.is_file() {
-                        continue;
+        // 1. 优先通过 macOS 原生 AppKit NSFontManager 获取精确的 CoreText/NSFont 字体族名
+        //    （自动包含系统字体、下载的中文字体 Songti SC/Kaiti SC/Yuanti SC 及 ~/Library/Fonts 用户字体，与鼠须管底层解析 100% 一致）
+        let mut loaded_from_nsfont = false;
+        if let Ok(output) = std::process::Command::new("/usr/bin/osascript")
+            .args([
+                "-l",
+                "JavaScript",
+                "-e",
+                r#"ObjC.import("AppKit"); var list = ObjC.unwrap($.NSFontManager.sharedFontManager.availableFontFamilies); var out = []; for (var i = 0; i < list.length; i++) { out.push(ObjC.unwrap(list[i])); } out.join("\n");"#,
+            ])
+            .output()
+        {
+            if output.status.success() {
+                let text = String::from_utf8_lossy(&output.stdout);
+                for line in text.lines() {
+                    let name = line.trim();
+                    let lower = name.to_ascii_lowercase();
+                    if !name.is_empty()
+                        && !name.starts_with('.')
+                        && !lower.contains("lastresort")
+                        && !lower.contains("emoji")
+                        && !lower.contains("dingbats")
+                        && !lower.contains("wingdings")
+                        && !lower.contains("webdings")
+                    {
+                        fonts.insert(name.to_string());
+                        loaded_from_nsfont = true;
                     }
-                    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
-                    if !matches!(ext.as_str(), "ttf" | "otf" | "ttc" | "dfont") {
-                        continue;
-                    }
-                    if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
-                        let lower = stem.to_ascii_lowercase();
-                        if !stem.starts_with('.')
-                            && !stem.starts_with("SFNS")
-                            && !lower.contains("lastresort")
-                            && !lower.contains("emoji")
-                            && !lower.contains("dingbats")
-                            && !lower.contains("wingdings")
-                            && !lower.contains("webdings")
-                        {
-                            fonts.insert(stem.to_string());
+                }
+            }
+        }
+
+        // 2. 回退：若 osascript 不可用，则扫描系统字体目录与用户字体目录 ~/Library/Fonts
+        if !loaded_from_nsfont {
+            let mut font_dirs = vec![
+                std::path::PathBuf::from("/Library/Fonts"),
+                std::path::PathBuf::from("/System/Library/Fonts"),
+                std::path::PathBuf::from("/System/Library/Fonts/Supplemental"),
+            ];
+            if let Ok(home) = std::env::var("HOME") {
+                if !home.trim().is_empty() {
+                    font_dirs.push(std::path::PathBuf::from(home).join("Library/Fonts"));
+                }
+            }
+            for dir in &font_dirs {
+                if let Ok(entries) = std::fs::read_dir(dir) {
+                    for entry in entries.flatten() {
+                        let path = entry.path();
+                        if !path.is_file() {
+                            continue;
+                        }
+                        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+                        if !matches!(ext.as_str(), "ttf" | "otf" | "ttc" | "dfont") {
+                            continue;
+                        }
+                        if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
+                            let lower = stem.to_ascii_lowercase();
+                            if !stem.starts_with('.')
+                                && !stem.starts_with("SFNS")
+                                && !lower.contains("lastresort")
+                                && !lower.contains("emoji")
+                                && !lower.contains("dingbats")
+                                && !lower.contains("wingdings")
+                                && !lower.contains("webdings")
+                            {
+                                fonts.insert(stem.to_string());
+                            }
                         }
                     }
                 }
