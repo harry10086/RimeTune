@@ -4,6 +4,22 @@
 
 ---
 
+## v0.3.10
+
+### ✨ 新特性
+* **万象拼音外挂词库自动转带声调与原生 `translator/packs` 挂载**：
+  - 自动读取本地万象单字声调表 `dicts/zi.dict.yaml`（兼容 Pro 版 `;辅助码`），将勾选的无声调扩展词库流式转换为万象带声调格式并扁平输出至 `wx_pack_<词库名>.dict.yaml`，通过原生 `translator/packs` 无损挂载；
+  - 支持多音字按读音精准消歧、`ü`/`v`/`lue`/`nue` 兼容、无拼音列自动补全与基于 `mtime` 的增量缓存，同时自动过滤万象中文主词典不支持的非拼音英文词条，原 `custom_dicts/` 无调词库保持原样不变；
+  - 排除万象系统内置模板词典 `custom_phrase.dict.yaml` 被误扫为外挂词库，删除词库时同步清理对应 `wx_pack_*.dict.yaml` 缓存，并在「方案与特性」页面补充万象专属挂载说明。
+
+### 🐛 问题修复与体验优化
+* **全面修复万象拼音注释显示与整句准确率调优**：
+  - 修复万象补丁误写 `translator/spelling_hints: 0` 与 `always_show_comments: false` 导致 `super_comment_preedit.lua` 与 `english_chinese` 英译中释义无法显示的问题；
+  - 解除万象方案下 **「候选词注音 (`tone_hint`)」** 与 **「英译中释义 (`english_chinese`)」** 的互斥限制，支持同时开启（中文候选显示带调拼音、英文候选显示中文释义）；
+  - 对齐万象官方 Octagram 语言模型最优参数（`collocation_min_length: 2`、`rear_penalty: -18`），恢复二字词上下文预测加权并同步更新前端推荐提示。
+
+---
+
 ## v0.3.9
 
 ### ✨ 新特性
