@@ -689,8 +689,16 @@ hilited_candidate_label_color: 0xFFD9F99D`;
             <select
               value={styleConfig.color_scheme}
               onChange={(e) => {
+                const nextLight = e.target.value;
+                const oldLight = styleConfig.color_scheme;
+                const curDark = styleConfig.color_scheme_dark;
+                const followLight = !curDark || curDark === oldLight;
                 setConfirmingDeleteId(null);
-                updateStyle({ color_scheme: e.target.value, color_scheme_dark: e.target.value });
+                updateStyle(
+                  followLight
+                    ? { color_scheme: nextLight, color_scheme_dark: nextLight }
+                    : { color_scheme: nextLight }
+                );
               }}
               style={{
                 width: '100%',
@@ -712,6 +720,67 @@ hilited_candidate_label_color: 0xFFD9F99D`;
                 );
               })}
             </select>
+
+            {/* 暗色模式皮肤（支持 macOS 深色模式与小狼毫 0.18+ 独立暗色配色） */}
+            <div style={{ marginTop: '10px' }}>
+              <div
+                style={{
+                  fontSize: '12px',
+                  fontWeight: 600,
+                  color: 'var(--text-muted)',
+                  marginBottom: '6px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                }}
+              >
+                <span>
+                  暗色模式皮肤 (<code className="mono">color_scheme_dark</code>)
+                </span>
+                <span style={{ fontSize: '11px', color: 'var(--text-dim)', fontWeight: 400 }}>
+                  {!styleConfig.color_scheme_dark ||
+                  styleConfig.color_scheme_dark === styleConfig.color_scheme
+                    ? '当前跟随亮色皮肤'
+                    : '已独立指定'}
+                </span>
+              </div>
+              <select
+                value={
+                  !styleConfig.color_scheme_dark ||
+                  styleConfig.color_scheme_dark === styleConfig.color_scheme
+                    ? '__follow__'
+                    : styleConfig.color_scheme_dark
+                }
+                onChange={(e) => {
+                  const val = e.target.value;
+                  updateStyle({
+                    color_scheme_dark: val === '__follow__' ? styleConfig.color_scheme : val,
+                  });
+                }}
+                style={{
+                  width: '100%',
+                  padding: '8px 12px',
+                  borderRadius: '8px',
+                  backgroundColor: 'var(--bg-elevated)',
+                  color: 'var(--text-main)',
+                  border: '1px solid var(--border)',
+                  fontSize: '13px',
+                  outline: 'none',
+                }}
+              >
+                <option value="__follow__">
+                  跟随亮色皮肤（{currentScheme.name}）
+                </option>
+                {presetSchemes.map((s) => {
+                  const isCustom = defaultSchemes.length > 0 && !defaultSchemes.some((d) => d.id === s.id);
+                  return (
+                    <option key={`dark-${s.id}`} value={s.id}>
+                      {isCustom ? `[自定义] ${s.name}` : s.name} ({s.author || 'Rime'})
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
           </div>
 
           {/* 实时调色盘控件：每个颜色可点击色块修改，也可输入十六进制代码 */}

@@ -518,13 +518,14 @@ export function App() {
   // 快照回滚
   const handleRestoreSnapshot = async (id: string) => {
     if (!env) return;
-    if (!confirm(`确定要将所有配置还原至备份快照 [${id}] 吗？当前现场会自动生成一次紧急快照。`)) {
+    if (!confirm(`确定要将所有配置还原至备份快照 [${id}] 吗？\n\n• 还原前会自动创建一次紧急快照\n• 自动校验 YAML 并修复失效的方案列表\n• 还原完成后自动重新部署`)) {
       return;
     }
     try {
       const msg = await invoke<string>('restore_backup_snapshot', {
         userDir: env.rime_user_dir,
         snapshotId: id,
+        autoDeploy: true,
       });
       showToast(msg);
       await loadInitialData();
@@ -572,10 +573,17 @@ export function App() {
       const newSchemes = exists
         ? prev.preset_schemes.map((s) => (s.id === updatedScheme.id ? updatedScheme : s))
         : [updatedScheme, ...prev.preset_schemes];
+      const followLight =
+        !prev.style.color_scheme_dark ||
+        prev.style.color_scheme_dark === prev.style.color_scheme;
       return {
         ...prev,
         preset_schemes: newSchemes,
-        style: { ...prev.style, color_scheme: updatedScheme.id },
+        style: {
+          ...prev.style,
+          color_scheme: updatedScheme.id,
+          ...(followLight ? { color_scheme_dark: updatedScheme.id } : {}),
+        },
       };
     });
   };
@@ -911,6 +919,10 @@ export function App() {
                   toggles={config.rime_ice_toggles}
                   dictFiles={config.dict_files}
                   customDicts={config.custom_dicts || []}
+                  customLuaScripts={config.custom_lua_scripts || []}
+                  shiEmoji={config.shi_emoji}
+                  shiEmojiInstalled={Boolean(config.shi_emoji_installed)}
+                  switcherHotkeys={config.key_bindings.switcher_hotkeys}
                   schemas={config.schemas}
                   userDir={env?.rime_user_dir}
                   activeSchemaId={env?.active_schema_id}
@@ -919,6 +931,10 @@ export function App() {
                   onFuzzyChange={(newFuzzy) => setConfig((prev) => prev ? { ...prev, fuzzy_pinyin: newFuzzy } : prev)}
                   onTogglesChange={(newToggles) => setConfig((prev) => prev ? { ...prev, rime_ice_toggles: newToggles } : prev)}
                   onCustomDictsChange={(newCustomDicts) => setConfig((prev) => prev ? { ...prev, custom_dicts: newCustomDicts } : prev)}
+                  onCustomLuaScriptsChange={(newScripts) => setConfig((prev) => prev ? { ...prev, custom_lua_scripts: newScripts } : prev)}
+                  onShiEmojiChange={(newShiEmoji) => setConfig((prev) => prev ? { ...prev, shi_emoji: newShiEmoji } : prev)}
+                  onSchemasChange={(newSchemas) => setConfig((prev) => prev ? { ...prev, schemas: newSchemas } : prev)}
+                  onNavigateToStore={() => setActiveTab('schema_store')}
                   onRefresh={async () => {
                     if (env?.rime_user_dir) {
                       try {
@@ -936,8 +952,10 @@ export function App() {
                 <KeysView
                   keyBindings={config.key_bindings}
                   schemas={config.schemas}
+                  customPunctRules={config.custom_punct_rules || []}
                   onKeyBindingsChange={(newKb) => setConfig((prev) => prev ? { ...prev, key_bindings: newKb } : prev)}
                   onSchemasChange={(newSchemas) => setConfig((prev) => prev ? { ...prev, schemas: newSchemas } : prev)}
+                  onCustomPunctRulesChange={(newRules) => setConfig((prev) => prev ? { ...prev, custom_punct_rules: newRules } : prev)}
                 />
               )}
 
@@ -972,6 +990,10 @@ export function App() {
                   onRestore={handleRestoreSnapshot}
                   onCreateBackup={handleCreateSnapshot}
                   onFetchDiff={handleFetchDiff}
+                  onBundleImported={async () => {
+                    await loadInitialData();
+                    showToast('配置迁移包已导入并刷新，请点击「保存并重新部署」使其生效！', 'success');
+                  }}
                   restoring={saving}
                   userDir={env?.rime_user_dir}
                   deployerPath={env?.deployer_path}

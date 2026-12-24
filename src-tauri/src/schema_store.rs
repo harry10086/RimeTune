@@ -552,6 +552,34 @@ fn base_catalog() -> Vec<SchemaStoreItem> {
             has_update: false,
             check_error: None,
         },
+        SchemaStoreItem {
+            id: "shi_emoji".to_string(),
+            name: "诗Emoji · 智能候选表情联想".to_string(),
+            subtitle: "YebaiZhao/rime-shi-emoji".to_string(),
+            description: "为中文候选词提供轻量语义 Emoji 预览（仅高亮项显示，不改变候选顺序，默认关闭需按需启用）。Windows 小狼毫推荐开启主键区 0 键快捷上屏；Alt+0 / Alt+回车 仅在 macOS 或部分前端稳定可用。".to_string(),
+            repo: "YebaiZhao/rime-shi-emoji".to_string(),
+            repo_url: "https://github.com/YebaiZhao/rime-shi-emoji".to_string(),
+            kind: "plugin".to_string(),
+            tags: vec!["可选 Lua 插件".to_string(), "主键区 0 键上屏".to_string(), "MIT 开源".to_string(), "默认关闭".to_string()],
+            variants: vec![],
+            default_variant: "latest".to_string(),
+            installed: false,
+            detected_locally: false,
+            installed_version: None,
+            installed_variant: None,
+            installed_updated_at: None,
+            installed_at: None,
+            installed_file_count: 0,
+            installed_variants: vec![],
+            installed_variant_versions: HashMap::new(),
+            latest_version: None,
+            latest_updated_at: None,
+            latest_notes: None,
+            download_url: Some("https://github.com/YebaiZhao/rime-shi-emoji/releases/latest/download/rime-shi-emoji-runtime.zip".to_string()),
+            asset_size_bytes: None,
+            has_update: false,
+            check_error: None,
+        },
     ]
 }
 
@@ -624,6 +652,7 @@ fn detect_local_presence(user_dir: &str, item_id: &str) -> bool {
             base.join("rime_frost.schema.yaml").exists()
                 || base.join("rime_frost_double_pinyin.schema.yaml").exists()
         }
+        "shi_emoji" => base.join("lua").join("shi_emoji").join("filter.lua").exists(),
         _ => false,
     }
 }
@@ -701,10 +730,14 @@ async fn fetch_github_json(client: &reqwest::Client, url: &str) -> Result<serde_
 
     let status = resp.status();
     if !status.is_success() {
-        if status.as_u16() == 403 {
-            return Err("GitHub API 匿名配额已用尽 (60次/小时)，约 1 小时内重置；下载直链不受影响".to_string());
+        let code = status.as_u16();
+        if code == 403 || code == 429 {
+            return Err(format!(
+                "GitHub API 触发限流 (HTTP {})：匿名配额已用尽 (60次/小时)，约 1 小时内重置；下载直链不受影响",
+                code
+            ));
         }
-        return Err(format!("GitHub API 返回 HTTP {}", status.as_u16()));
+        return Err(format!("GitHub API 返回 HTTP {}", code));
     }
 
     let val = resp
@@ -718,8 +751,8 @@ async fn fetch_github_json(client: &reqwest::Client, url: &str) -> Result<serde_
     Ok(val)
 }
 
-/// 当 api.github.com 触发 403 限流时，通过 github.com/{repo}/releases/latest 的 302 重定向获取最新 tag（不受 API 60次/小时限制）
-async fn resolve_latest_tag_via_web_redirect(
+/// 当 api.github.com 触发 403/429 限流时，通过 github.com/{repo}/releases/latest 的 302 重定向获取最新 tag（不受 API 60次/小时限制）
+pub(crate) async fn resolve_latest_tag_via_web_redirect(
     client: &reqwest::Client,
     repo: &str,
 ) -> Option<String> {
@@ -938,86 +971,126 @@ async fn resolve_remote_info(
             })
         }
         "qwen14b_grammar" => {
-            let v = fetch_github_json(
+            match fetch_github_json(
                 client,
                 "https://api.github.com/repos/mizorewww/rime-qwen-freq/releases/latest",
             )
-            .await?;
-            let tag = v
-                .get("tag_name")
-                .and_then(|s| s.as_str())
-                .unwrap_or("latest")
-                .to_string();
-            let published_at = v
-                .get("published_at")
-                .and_then(|s| s.as_str())
-                .unwrap_or("")
-                .to_string();
-            let asset = v.get("assets").and_then(|a| a.as_array()).and_then(|arr| {
-                arr.iter().find(|a| {
-                    a.get("name").and_then(|n| n.as_str()) == Some("qwen14b-zh-hans.gram.gz")
-                })
-            });
-            let dl = asset
-                .and_then(|a| a.get("browser_download_url").and_then(|s| s.as_str()))
-                .map(|s| s.to_string())
-                .unwrap_or_else(|| {
-                    format!(
-                        "https://github.com/mizorewww/rime-qwen-freq/releases/download/{}/qwen14b-zh-hans.gram.gz",
-                        tag
-                    )
-                });
-            let size = asset.and_then(|a| a.get("size").and_then(|s| s.as_u64()));
-            Ok(ResolvedRemoteInfo {
-                version: tag,
-                updated_at: published_at,
-                notes: Some("Qwen3-14B-Base 离线蒸馏轻量语法模型 (qwen14b-zh-hans.gram)".to_string()),
-                download_url: dl,
-                asset_size_bytes: size,
-            })
+            .await
+            {
+                Ok(v) => {
+                    let tag = v
+                        .get("tag_name")
+                        .and_then(|s| s.as_str())
+                        .unwrap_or("latest")
+                        .to_string();
+                    let published_at = v
+                        .get("published_at")
+                        .and_then(|s| s.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    let asset = v.get("assets").and_then(|a| a.as_array()).and_then(|arr| {
+                        arr.iter().find(|a| {
+                            a.get("name").and_then(|n| n.as_str()) == Some("qwen14b-zh-hans.gram.gz")
+                        })
+                    });
+                    let dl = asset
+                        .and_then(|a| a.get("browser_download_url").and_then(|s| s.as_str()))
+                        .map(|s| s.to_string())
+                        .unwrap_or_else(|| {
+                            format!(
+                                "https://github.com/mizorewww/rime-qwen-freq/releases/download/{}/qwen14b-zh-hans.gram.gz",
+                                tag
+                            )
+                        });
+                    let size = asset.and_then(|a| a.get("size").and_then(|s| s.as_u64()));
+                    Ok(ResolvedRemoteInfo {
+                        version: tag,
+                        updated_at: published_at,
+                        notes: Some("Qwen3-14B-Base 离线蒸馏轻量语法模型 (qwen14b-zh-hans.gram)".to_string()),
+                        download_url: dl,
+                        asset_size_bytes: size,
+                    })
+                }
+                Err(err) => {
+                    if let Some(tag) = resolve_latest_tag_via_web_redirect(client, "mizorewww/rime-qwen-freq").await {
+                        Ok(ResolvedRemoteInfo {
+                            version: tag.clone(),
+                            updated_at: String::new(),
+                            notes: Some("Qwen3-14B-Base 离线蒸馏轻量语法模型 (qwen14b-zh-hans.gram)".to_string()),
+                            download_url: format!(
+                                "https://github.com/mizorewww/rime-qwen-freq/releases/download/{}/qwen14b-zh-hans.gram.gz",
+                                tag
+                            ),
+                            asset_size_bytes: None,
+                        })
+                    } else {
+                        Err(err)
+                    }
+                }
+            }
         }
         "qwen14b_dicts" => {
-            let v = fetch_github_json(
-                client,
-                "https://api.github.com/repos/mizorewww/rime-qwen-freq/releases/latest",
-            )
-            .await?;
-            let tag = v
-                .get("tag_name")
-                .and_then(|s| s.as_str())
-                .unwrap_or("latest")
-                .to_string();
-            let published_at = v
-                .get("published_at")
-                .and_then(|s| s.as_str())
-                .unwrap_or("")
-                .to_string();
             let variants = qwen_dict_variants();
             let chosen = variant_id
                 .and_then(|vid| variants.iter().find(|x| x.id == vid))
                 .unwrap_or(&variants[0]);
-            let asset = v.get("assets").and_then(|a| a.as_array()).and_then(|arr| {
-                arr.iter().find(|a| {
-                    a.get("name").and_then(|n| n.as_str()) == Some(chosen.asset_name.as_str())
-                })
-            });
-            let dl = asset
-                .and_then(|a| a.get("browser_download_url").and_then(|s| s.as_str()))
-                .map(|s| s.to_string())
-                .unwrap_or_else(|| {
-                    format!(
-                        "https://github.com/mizorewww/rime-qwen-freq/releases/download/{}/{}",
-                        tag, chosen.asset_name
-                    )
-                });
-            let size = asset.and_then(|a| a.get("size").and_then(|s| s.as_u64()));
-            Ok(ResolvedRemoteInfo {
-                version: tag,
-                updated_at: published_at,
-                notes: Some(format!("{} ({})", chosen.label, chosen.asset_name)),
-                download_url: dl,
-                asset_size_bytes: size,
-            })
+            match fetch_github_json(
+                client,
+                "https://api.github.com/repos/mizorewww/rime-qwen-freq/releases/latest",
+            )
+            .await
+            {
+                Ok(v) => {
+                    let tag = v
+                        .get("tag_name")
+                        .and_then(|s| s.as_str())
+                        .unwrap_or("latest")
+                        .to_string();
+                    let published_at = v
+                        .get("published_at")
+                        .and_then(|s| s.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    let asset = v.get("assets").and_then(|a| a.as_array()).and_then(|arr| {
+                        arr.iter().find(|a| {
+                            a.get("name").and_then(|n| n.as_str()) == Some(chosen.asset_name.as_str())
+                        })
+                    });
+                    let dl = asset
+                        .and_then(|a| a.get("browser_download_url").and_then(|s| s.as_str()))
+                        .map(|s| s.to_string())
+                        .unwrap_or_else(|| {
+                            format!(
+                                "https://github.com/mizorewww/rime-qwen-freq/releases/download/{}/{}",
+                                tag, chosen.asset_name
+                            )
+                        });
+                    let size = asset.and_then(|a| a.get("size").and_then(|s| s.as_u64()));
+                    Ok(ResolvedRemoteInfo {
+                        version: tag,
+                        updated_at: published_at,
+                        notes: Some(format!("{} ({})", chosen.label, chosen.asset_name)),
+                        download_url: dl,
+                        asset_size_bytes: size,
+                    })
+                }
+                Err(err) => {
+                    if let Some(tag) = resolve_latest_tag_via_web_redirect(client, "mizorewww/rime-qwen-freq").await {
+                        Ok(ResolvedRemoteInfo {
+                            version: tag.clone(),
+                            updated_at: String::new(),
+                            notes: Some(format!("{} ({})", chosen.label, chosen.asset_name)),
+                            download_url: format!(
+                                "https://github.com/mizorewww/rime-qwen-freq/releases/download/{}/{}",
+                                tag, chosen.asset_name
+                            ),
+                            asset_size_bytes: None,
+                        })
+                    } else {
+                        Err(err)
+                    }
+                }
+            }
         }
         "frost_cell_dicts" => {
             let variants = frost_cell_dict_variants();
@@ -1122,31 +1195,110 @@ async fn resolve_remote_info(
                 }
             }
 
-            let v = fetch_github_json(
+            match fetch_github_json(
                 client,
                 "https://api.github.com/repos/gaboolic/rime-frost/commits/master",
             )
-            .await?;
-            let short_sha: String = v
-                .get("sha")
-                .and_then(|s| s.as_str())
-                .unwrap_or("master")
-                .chars()
-                .take(7)
-                .collect();
-            let date = v
-                .pointer("/commit/committer/date")
-                .and_then(|s| s.as_str())
-                .unwrap_or("")
-                .to_string();
-            Ok(ResolvedRemoteInfo {
-                version: short_sha,
-                updated_at: date,
-                notes: None,
-                download_url: "https://github.com/gaboolic/rime-frost/archive/refs/heads/master.zip"
-                    .to_string(),
-                asset_size_bytes: None,
-            })
+            .await
+            {
+                Ok(v) => {
+                    let short_sha: String = v
+                        .get("sha")
+                        .and_then(|s| s.as_str())
+                        .unwrap_or("master")
+                        .chars()
+                        .take(7)
+                        .collect();
+                    let date = v
+                        .pointer("/commit/committer/date")
+                        .and_then(|s| s.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    Ok(ResolvedRemoteInfo {
+                        version: short_sha,
+                        updated_at: date,
+                        notes: None,
+                        download_url: "https://github.com/gaboolic/rime-frost/archive/refs/heads/master.zip"
+                            .to_string(),
+                        asset_size_bytes: None,
+                    })
+                }
+                Err(err) => {
+                    if let Some(tag) = resolve_latest_tag_via_web_redirect(client, "gaboolic/rime-frost").await {
+                        Ok(ResolvedRemoteInfo {
+                            version: tag.clone(),
+                            updated_at: String::new(),
+                            notes: Some("白霜官方发布包 (rime-frost-schemas.zip)".to_string()),
+                            download_url: format!(
+                                "https://github.com/gaboolic/rime-frost/releases/download/{}/rime-frost-schemas.zip",
+                                tag
+                            ),
+                            asset_size_bytes: None,
+                        })
+                    } else {
+                        Err(err)
+                    }
+                }
+            }
+        }
+        "shi_emoji" => {
+            match fetch_github_json(
+                client,
+                "https://api.github.com/repos/YebaiZhao/rime-shi-emoji/releases/latest",
+            )
+            .await
+            {
+                Ok(v) => {
+                    let tag = v
+                        .get("tag_name")
+                        .and_then(|s| s.as_str())
+                        .unwrap_or("latest")
+                        .to_string();
+                    let published_at = v
+                        .get("published_at")
+                        .and_then(|s| s.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    let asset = v.get("assets").and_then(|a| a.as_array()).and_then(|arr| {
+                        arr.iter().find(|a| {
+                            a.get("name").and_then(|n| n.as_str()) == Some("rime-shi-emoji-runtime.zip")
+                        })
+                    });
+                    let dl = asset
+                        .and_then(|a| a.get("browser_download_url").and_then(|s| s.as_str()))
+                        .map(|s| s.to_string())
+                        .unwrap_or_else(|| {
+                            format!(
+                                "https://github.com/YebaiZhao/rime-shi-emoji/releases/download/{}/rime-shi-emoji-runtime.zip",
+                                tag
+                            )
+                        });
+                    let size = asset.and_then(|a| a.get("size").and_then(|s| s.as_u64()));
+                    Ok(ResolvedRemoteInfo {
+                        version: tag,
+                        updated_at: published_at,
+                        notes: Some("诗Emoji 官方运行时压缩包 (rime-shi-emoji-runtime.zip)".to_string()),
+                        download_url: dl,
+                        asset_size_bytes: size,
+                    })
+                }
+                Err(err) => {
+                    if let Some(tag) = resolve_latest_tag_via_web_redirect(client, "YebaiZhao/rime-shi-emoji").await {
+                        Ok(ResolvedRemoteInfo {
+                            version: tag.clone(),
+                            updated_at: String::new(),
+                            notes: Some("诗Emoji 官方运行时压缩包 (rime-shi-emoji-runtime.zip)".to_string()),
+                            download_url: format!(
+                                "https://github.com/YebaiZhao/rime-shi-emoji/releases/download/{}/rime-shi-emoji-runtime.zip",
+                                tag
+                            ),
+                            asset_size_bytes: None,
+                        })
+                    } else {
+                        Err(err)
+                    }
+                }
+            }
         }
         other => Err(format!("未知的方案 ID: {}", other)),
     }
@@ -1521,6 +1673,9 @@ fn collect_fallback_files_for_untracked_schema(u_path: &Path, item_id: &str) -> 
             collect_files_under_dir(u_path, "cn_dicts_dazhu", &mut files);
             collect_files_under_dir(u_path, "cn_dicts_cell", &mut files);
         }
+        "shi_emoji" => {
+            collect_files_under_dir(u_path, "lua/shi_emoji", &mut files);
+        }
         _ => {}
     }
     files
@@ -1591,7 +1746,76 @@ pub fn uninstall_item_files_internal(
         }
     }
 
-    remove_files_and_prune_empty_dirs(u_path, &candidate_files, &keep_set)
+    let mut removed = remove_files_and_prune_empty_dirs(u_path, &candidate_files, &keep_set);
+
+    // 同步清理已卸载方案/词典在 build/ 下对应的编译产物（绝不影响 *.userdb 与 *.gram）
+    let mut stems_to_clean: HashSet<String> = HashSet::new();
+    for rel in &candidate_files {
+        if keep_set.contains(rel) {
+            continue;
+        }
+        let norm = rel.replace('\\', "/");
+        if let Some(fname) = norm.rsplit('/').next() {
+            if let Some(stem) = fname.strip_suffix(".schema.yaml") {
+                stems_to_clean.insert(stem.to_string());
+            } else if let Some(stem) = fname.strip_suffix(".dict.yaml") {
+                stems_to_clean.insert(stem.to_string());
+            }
+        }
+    }
+
+    // 卸载万象方案时，顺手清理 RimeTune 自动生成的 wx_pack_*.dict.yaml 与对应 build/ 缓存
+    if item_id == "wanxiang" {
+        if let Ok(entries) = fs::read_dir(u_path) {
+            for entry in entries.flatten() {
+                if !entry.path().is_file() {
+                    continue;
+                }
+                if let Some(fname) = entry.file_name().to_str() {
+                    if fname.starts_with("wx_pack_") && fname.ends_with(".dict.yaml") {
+                        if fs::remove_file(entry.path()).is_ok() {
+                            removed += 1;
+                        }
+                        if let Some(stem) = fname.strip_suffix(".dict.yaml") {
+                            stems_to_clean.insert(stem.to_string());
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let build_dir = u_path.join("build");
+    if build_dir.exists() && !stems_to_clean.is_empty() {
+        for stem in &stems_to_clean {
+            for ext in &[".table.bin", ".prism.bin", ".reverse.bin", ".schema.yaml"] {
+                let p = build_dir.join(format!("{}{}", stem, ext));
+                if p.is_file() && fs::remove_file(&p).is_ok() {
+                    removed += 1;
+                }
+            }
+        }
+    }
+
+    // 万象卸载兜底清理 build/ 下任何遗留的 wanxiang* / wx_pack_* 编译缓存（保留用户词典与模型）
+    if item_id == "wanxiang" && build_dir.exists() {
+        if let Ok(entries) = fs::read_dir(&build_dir) {
+            for entry in entries.flatten() {
+                if !entry.path().is_file() {
+                    continue;
+                }
+                if let Some(fname) = entry.file_name().to_str() {
+                    if fname.starts_with("wanxiang") || fname.starts_with("wx_pack_") {
+                        if fs::remove_file(entry.path()).is_ok() {
+                            removed += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    removed
 }
 
 pub async fn uninstall_schema(
@@ -1615,8 +1839,11 @@ pub async fn uninstall_schema(
     let mut manifest = load_manifest(user_dir);
     let removed_files = uninstall_item_files_internal(user_dir, item_id, &mut manifest);
     let _ = save_manifest(user_dir, &manifest);
+    if item_meta.kind == "schema" {
+        let _ = crate::patcher::repair_default_schema_list(user_dir);
+    }
 
-    let deploy_message = if auto_deploy && item_meta.kind == "schema" {
+    let deploy_message = if auto_deploy && (item_meta.kind == "schema" || item_meta.kind == "plugin") {
         tauri::async_runtime::spawn_blocking(|| deployer::trigger_deploy(None))
             .await
             .ok()
@@ -1772,6 +1999,82 @@ pub fn extract_zip_safely(zip_path: &Path, dest_dir: &Path) -> Result<(Vec<Strin
     }
 
     Ok((extracted_files, skipped_user_files))
+}
+
+/// 专门解压诗Emoji插件 ZIP：仅提取 `lua/shi_emoji/` 下的文件（兼容运行时包与源码包 `rime/lua/shi_emoji/`），
+/// 避免把 README/示例补丁等杂项散落到 Rime 用户目录中
+pub fn extract_shi_emoji_zip(zip_path: &Path, dest_dir: &Path) -> Result<(Vec<String>, usize), String> {
+    let file = fs::File::open(zip_path).map_err(|e| format!("打开压缩包失败: {e}"))?;
+    let mut archive =
+        zip::ZipArchive::new(file).map_err(|e| format!("压缩包格式无效或已损坏: {e}"))?;
+
+    let mut extracted_files: Vec<String> = Vec::new();
+    for i in 0..archive.len() {
+        let mut entry = archive
+            .by_index(i)
+            .map_err(|e| format!("读取压缩包条目失败: {e}"))?;
+        if entry.is_dir() {
+            continue;
+        }
+        let Some(enclosed) = entry.enclosed_name().map(|p| p.to_path_buf()) else {
+            continue;
+        };
+        let norm = normalize_rel_path(&enclosed);
+        let rel_after_marker = if let Some(rest) = norm.strip_prefix("lua/shi_emoji/") {
+            Some(rest)
+        } else if let Some(pos) = norm.find("/lua/shi_emoji/") {
+            Some(&norm[pos + "/lua/shi_emoji/".len()..])
+        } else {
+            None
+        };
+        let Some(sub_rel) = rel_after_marker else {
+            continue;
+        };
+        if sub_rel.is_empty() || sub_rel.starts_with('.') {
+            continue;
+        }
+
+        let target_rel = PathBuf::from("lua").join("shi_emoji").join(sub_rel);
+        let target = dest_dir.join(&target_rel);
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent)
+                .map_err(|e| format!("创建目录 {} 失败: {e}", parent.display()))?;
+        }
+        let staging = target.with_file_name(format!(
+            "{}.rt_tmp",
+            target.file_name().and_then(|n| n.to_str()).unwrap_or("entry")
+        ));
+        let mut out_file = fs::File::create(&staging)
+            .map_err(|e| format!("写入临时文件 {} 失败: {e}", staging.display()))?;
+        let mut buf = [0u8; 64 * 1024];
+        loop {
+            let n = entry
+                .read(&mut buf)
+                .map_err(|e| format!("解压读取失败: {e}"))?;
+            if n == 0 {
+                break;
+            }
+            out_file.write_all(&buf[..n]).map_err(|e| {
+                let _ = fs::remove_file(&staging);
+                format!("解压写入失败: {e}")
+            })?;
+        }
+        out_file.flush().map_err(|e| {
+            let _ = fs::remove_file(&staging);
+            format!("刷新临时文件失败: {e}")
+        })?;
+        drop(out_file);
+        if let Err(e) = replace_file_safely(&staging, &target) {
+            let _ = fs::remove_file(&staging);
+            return Err(e);
+        }
+        extracted_files.push(normalize_rel_path(&target_rel));
+    }
+
+    if extracted_files.is_empty() {
+        return Err("压缩包内未找到 lua/shi_emoji/ 目录，请确认下载包格式".to_string());
+    }
+    Ok((extracted_files, 0))
 }
 
 fn emit_progress(app: &AppHandle, progress: SchemaInstallProgress) {
@@ -2101,6 +2404,25 @@ pub async fn install_or_update(
             merged.push(rel_dict);
         }
         (merged, 0usize)
+    } else if item_id == "shi_emoji" {
+        emit_progress(
+            app,
+            SchemaInstallProgress {
+                item_id: item_id.to_string(),
+                stage: "extracting".to_string(),
+                downloaded_bytes: downloaded,
+                total_bytes,
+                percent: Some(100),
+                message: "正在安全解压诗Emoji插件至 lua/shi_emoji/ ...".to_string(),
+            },
+        );
+        let temp_clone = temp_download_path.clone();
+        let dest_clone = u_path.to_path_buf();
+        let res = tauri::async_runtime::spawn_blocking(move || extract_shi_emoji_zip(&temp_clone, &dest_clone))
+            .await
+            .map_err(|e| format!("解压线程异常: {e}"))?;
+        let _ = fs::remove_file(&temp_download_path);
+        res?
     } else {
         emit_progress(
             app,
@@ -2165,6 +2487,11 @@ pub async fn install_or_update(
     );
     let _ = save_manifest(user_dir, &manifest);
 
+    // 安装或干净切换方案后，立即修复 default.custom.yaml 的 schema_list（清除已删除的旧方案，避免部署报 missing input schema / schema list not defined）
+    if item_meta.kind == "schema" {
+        let _ = crate::patcher::repair_default_schema_list(user_dir);
+    }
+
     let deploy_message = if auto_deploy {
         emit_progress(
             app,
@@ -2174,7 +2501,7 @@ pub async fn install_or_update(
                 downloaded_bytes: downloaded,
                 total_bytes,
                 percent: Some(100),
-                message: "正在重新部署小狼毫使新方案生效...".to_string(),
+                message: "正在重新部署 Rime 使新方案生效...".to_string(),
             },
         );
         let deploy_res = tauri::async_runtime::spawn_blocking(|| deployer::trigger_deploy(None))
@@ -2197,6 +2524,11 @@ pub async fn install_or_update(
         format!(
             "已下载并解压扩展词库 custom_dicts/{}.dict.yaml ({})，可在「拼音方案与词库 → 自定义外挂词库」中勾选挂载",
             effective_variant, remote.version
+        )
+    } else if item_meta.kind == "plugin" {
+        format!(
+            "已成功安装 {} ({}) 至 lua/shi_emoji/（{} 个文件），请前往「拼音方案与词库 → 诗Emoji 插件」中开启并保存部署",
+            item_meta.name, remote.version, extracted_files
         )
     } else {
         let mut extras = Vec::new();

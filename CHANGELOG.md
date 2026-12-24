@@ -4,6 +4,28 @@
 
 ---
 
+## v0.4.0
+
+### ✨ 新特性
+* **完整同步 WeaselTune v0.3.2–v0.3.5 核心功能（全平台适配）**：
+  - **自定义标点映射面板 (`CustomPunctCard`)**：支持可视化增删改查 `punctuator/half_shape/+` 与 `punctuator/full_shape/+` 自定义标点规则，自动无损写入方案补丁；
+  - **自定义 Lua 插件脚本管理 (`CustomLuaCard`)**：支持在 `lua/custom/` 目录下新增、编辑、语法校验与删除自定义 Lua 脚本，并对 macOS WKWebView 将删除确认改为内联二次点击确认；
+  - **师 Emoji（`shi_emoji`）扩展插件支持**：方案商店新增「插件」分区，支持一键下载安装/卸载 `shi_emoji` 并提供专属开关配置卡片 (`ShiEmojiCard`)；
+  - **跨平台 `.zip` 配置迁移包导入/导出**：备份与恢复中心新增一键打包导出/导入完整配置迁移包（含 `rimetune_custom_patches.json` 与 `lua/custom/*.lua`，兼容读取 `weaseltune_custom_patches.json`），原生文件对话框分别适配 Windows (PowerShell)、macOS (`osascript`) 与 Linux (`zenity`)；
+  - **外观设置新增深色模式配色选择器 (`color_scheme_dark`)**：支持为深色模式独立指定备用配色方案；
+  - **更新检查与下载增强**：为 `reqwest` 启用 `system-proxy`（保留 Linux `rustls-tls` 兼容性），细化 GitHub API `403`/`429` 限流错误提示并为部分资源下载增加重定向回退；Windows 便携版自更新脚本升级为纯 ASCII PowerShell（UTF-8 BOM、`Wait-Process`、失败自动回滚与日志记录），启动时自动清理残留 `.old` 文件。
+
+### 🎨 界面布局与交互优化
+* **紧凑型方案特色卡片与悬停详情气泡**：将「拼音方案与词库」中的方案特色介绍重构为紧凑网格卡片（单行截断描述），鼠标悬停弹出详情气泡提示（支持边界自动翻转防溢出）；
+* **统一输入方案选单位置**：将独立组件 `<SchemaListCard />` 移至「方案特色介绍」正下方，并移除「输入行为与按键」页面中重复的方案选单区块。
+
+### 🐛 问题修复与稳定性增强
+* **无损合并与跨平台安全护栏**：`weasel.custom.yaml` / `squirrel.custom.yaml` 写入时无损保留未知 `patch:` 键与扩展配色项，同时完整保留 macOS 鼠须管既有修复（`ABGR` / `srgb`、`border_color` 对齐背景色、`candidate_list_layout`、字体规范化与内边距/行距映射）；
+* **方案安装/卸载与备份恢复加固**：安装或卸载方案后自动修复 `default.custom.yaml` 方案列表 (`repair_default_schema_list`)，卸载时同步清理 `build/` 与 `wx_pack_*` 缓存；快照恢复增加 YAML 校验与重复键清理，并默认自动重新部署；
+* **翻页键与方案细节修复**：新增 `build_effective_page_keys_yaml`（写入 `key_binder/import_preset: ~`）、薄荷拼音 `@before 1` 偏移、万象死 `.custom.yaml` 防护与 `custom_phrase.dict.yaml` 同步，以及 `weasel-0.18.0` / `weasel-0.17.4` 安装路径回退探测。
+
+---
+
 ## v0.3.10
 
 ### ✨ 新特性

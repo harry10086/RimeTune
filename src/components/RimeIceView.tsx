@@ -1,6 +1,9 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { CandidateSortingCard } from './CandidateSortingCard';
-import { FuzzyPinyinConfig, RimeIceToggles, DictFileInfo, CustomDictItem, SchemaItem, SchemeFeatureItem, SchemaDictMountsInfo, GrammarModelItem } from '../types';
+import { CustomLuaCard } from './CustomLuaCard';
+import { SchemaListCard } from './SchemaListCard';
+import { ShiEmojiCard } from './ShiEmojiCard';
+import { FuzzyPinyinConfig, RimeIceToggles, DictFileInfo, CustomDictItem, CustomLuaScriptItem, ShiEmojiConfig, SchemaItem, SchemeFeatureItem, SchemaDictMountsInfo, GrammarModelItem } from '../types';
 import {
   Smile,
   Sparkles,
@@ -36,6 +39,10 @@ interface RimeIceViewProps {
   toggles: RimeIceToggles;
   dictFiles?: DictFileInfo[];
   customDicts?: CustomDictItem[];
+  customLuaScripts?: CustomLuaScriptItem[];
+  shiEmoji?: ShiEmojiConfig;
+  shiEmojiInstalled?: boolean;
+  switcherHotkeys?: string[];
   schemas?: SchemaItem[];
   userDir?: string;
   activeSchemaId?: string;
@@ -43,6 +50,10 @@ interface RimeIceViewProps {
   onFuzzyChange: (fuzzy: FuzzyPinyinConfig) => void;
   onTogglesChange: (toggles: RimeIceToggles) => void;
   onCustomDictsChange?: (customDicts: CustomDictItem[]) => void;
+  onCustomLuaScriptsChange?: (scripts: CustomLuaScriptItem[]) => void;
+  onShiEmojiChange?: (next: ShiEmojiConfig) => void;
+  onSchemasChange?: (schemas: SchemaItem[]) => void;
+  onNavigateToStore?: () => void;
   onRefresh?: () => Promise<void>;
   deployCount?: number;
 }
@@ -52,6 +63,10 @@ export const RimeIceView: React.FC<RimeIceViewProps> = ({
   toggles,
   dictFiles,
   customDicts = [],
+  customLuaScripts = [],
+  shiEmoji,
+  shiEmojiInstalled = false,
+  switcherHotkeys,
   schemas = [],
   userDir,
   activeSchemaId,
@@ -59,6 +74,10 @@ export const RimeIceView: React.FC<RimeIceViewProps> = ({
   onFuzzyChange,
   onTogglesChange,
   onCustomDictsChange,
+  onCustomLuaScriptsChange,
+  onShiEmojiChange,
+  onSchemasChange,
+  onNavigateToStore,
   onRefresh: _onRefresh,
   deployCount,
 }) => {
@@ -125,6 +144,8 @@ export const RimeIceView: React.FC<RimeIceViewProps> = ({
   const [mountsLoading, setMountsLoading] = useState<boolean>(false);
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
   const [copiedTrigger, setCopiedTrigger] = useState<string | null>(null);
+  const [hoveredFeatureIdx, setHoveredFeatureIdx] = useState<number | null>(null);
+  const [tooltipPos, setTooltipPos] = useState<{ openDown: boolean; alignRight: boolean }>({ openDown: false, alignRight: false });
 
   const [importing, setImporting] = useState(false);
   const [newDictModalOpen, setNewDictModalOpen] = useState(false);
@@ -456,87 +477,151 @@ export const RimeIceView: React.FC<RimeIceViewProps> = ({
             正在动态解析方案配置特性...
           </div>
         ) : (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '14px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))', gap: '10px' }}>
             {filteredFeatures.map((item, idx) => (
               <div
                 key={idx}
+                onMouseEnter={(e) => {
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  const openDown = rect.top < 240;
+                  const alignRight = window.innerWidth - rect.left < 360;
+                  setTooltipPos({ openDown, alignRight });
+                  setHoveredFeatureIdx(idx);
+                }}
+                onMouseLeave={() => setHoveredFeatureIdx(null)}
                 style={{
-                  padding: '16px',
-                  borderRadius: '12px',
+                  position: 'relative',
+                  padding: '10px 12px',
+                  borderRadius: '10px',
                   backgroundColor: 'var(--bg-tertiary)',
-                  border: '1px solid var(--border)',
+                  border: hoveredFeatureIdx === idx ? '1px solid rgba(56, 189, 248, 0.5)' : '1px solid var(--border)',
                   display: 'flex',
                   flexDirection: 'column',
-                  gap: '8px',
+                  gap: '5px',
+                  transition: 'border-color 0.15s ease',
+                  cursor: 'help',
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
                     <span
                       className="mono"
                       style={{
-                        padding: '2px 8px',
+                        padding: '1px 6px',
                         borderRadius: '4px',
                         backgroundColor: 'rgba(56, 189, 248, 0.15)',
                         color: 'var(--accent)',
                         fontWeight: 700,
-                        fontSize: '13px',
+                        fontSize: '12px',
                         border: '1px solid rgba(56, 189, 248, 0.3)',
+                        flexShrink: 0,
                       }}
                     >
                       {item.trigger}
                     </span>
-                    <span style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-main)' }}>
+                    <span
+                      style={{
+                        fontSize: '13px',
+                        fontWeight: 700,
+                        color: 'var(--text-main)',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
                       {item.name}
                     </span>
                   </div>
-                </div>
-
-                <div style={{ fontSize: '12px', color: 'var(--text-muted)', lineHeight: '1.5' }}>
-                  {item.description}
-                </div>
-
-                <div
-                  style={{
-                    backgroundColor: 'rgba(15, 23, 42, 0.7)',
-                    padding: '8px 10px',
-                    borderRadius: '6px',
-                    border: '1px solid rgba(148, 163, 184, 0.15)',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    fontSize: '11px',
-                    color: '#94a3b8',
-                  }}
-                >
-                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    <span style={{ color: '#64748b' }}>效果：</span>{item.example}
-                  </span>
                   <button
                     type="button"
-                    onClick={() => handleCopy(item.example)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleCopy(item.example);
+                    }}
                     style={{
-                      display: 'flex',
+                      display: 'inline-flex',
                       alignItems: 'center',
-                      gap: '4px',
                       background: 'none',
                       border: 'none',
                       color: copiedTrigger === item.example ? '#34d399' : '#38bdf8',
                       cursor: 'pointer',
-                      fontSize: '11px',
+                      padding: '2px',
                       flexShrink: 0,
                     }}
                     title="复制示例"
                   >
                     {copiedTrigger === item.example ? <Check size={12} /> : <Copy size={12} />}
-                    {copiedTrigger === item.example ? '已复制' : '复制'}
                   </button>
                 </div>
+
+                {/* 紧凑单行简介，鼠标悬停立即弹出全部内容 */}
+                <div
+                  style={{
+                    fontSize: '11.5px',
+                    color: 'var(--text-muted)',
+                    lineHeight: '1.4',
+                    overflow: 'hidden',
+                    textOverflow: 'ellipsis',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {item.description}
+                </div>
+
+                {hoveredFeatureIdx === idx && (
+                  <div
+                    style={{
+                      position: 'absolute',
+                      ...(tooltipPos.alignRight ? { right: '0' } : { left: '0' }),
+                      ...(tooltipPos.openDown
+                        ? { top: 'calc(100% + 8px)' }
+                        : { bottom: 'calc(100% + 8px)' }),
+                      minWidth: '260px',
+                      maxWidth: '340px',
+                      zIndex: 60,
+                      padding: '12px 14px',
+                      borderRadius: '10px',
+                      backgroundColor: 'var(--bg-secondary)',
+                      border: '1px solid var(--border-accent)',
+                      boxShadow: '0 10px 28px rgba(0, 0, 0, 0.42)',
+                      pointerEvents: 'none',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '6px',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: 700, color: 'var(--accent)' }}>
+                      <span className="mono">{item.trigger}</span>
+                      <span style={{ color: 'var(--text-main)' }}>{item.name}</span>
+                    </div>
+                    <div style={{ fontSize: '12px', color: 'var(--text-main)', lineHeight: 1.6, whiteSpace: 'pre-wrap' }}>
+                      {item.description}
+                    </div>
+                    {item.example && (
+                      <div style={{ fontSize: '11px', color: 'var(--text-muted)', lineHeight: 1.5, borderTop: '1px solid var(--border)', paddingTop: '6px', wordBreak: 'break-word' }}>
+                        示例：{item.example}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             ))}
           </div>
         )}
       </div>
+
+      {/* 输入方案选单与优先级（紧跟特色功能介绍之后，先看介绍再选方案进行设置） */}
+      {onSchemasChange && (
+        <SchemaListCard
+          schemas={schemas}
+          onSchemasChange={onSchemasChange}
+          onSelectDefault={(id) => {
+            setSelectedSchemaId(id);
+            setManualSchemaId(id);
+          }}
+        />
+      )}
+
       {/* 词库与字表定制专区 (按方案动态智能解析真实主词库) */}
       <div className="glass-panel" style={{ padding: '24px', borderRadius: '16px' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px', flexWrap: 'wrap', gap: '10px' }}>
@@ -2277,6 +2362,36 @@ export const RimeIceView: React.FC<RimeIceViewProps> = ({
         isIceDoublePinyin={isIce && isDoublePinyin}
         updateToggles={updateToggles}
       />
+
+      {onShiEmojiChange && (
+        <ShiEmojiCard
+          installed={shiEmojiInstalled}
+          config={
+            shiEmoji || {
+              enabled: false,
+              default_state: 'remember',
+              tier: 'general',
+              zero_key: false,
+              emoji_only: false,
+              skin: 'default',
+              gender: 'neutral',
+              adult: true,
+            }
+          }
+          switcherHotkeys={switcherHotkeys}
+          onChange={onShiEmojiChange}
+          onNavigateToStore={onNavigateToStore}
+        />
+      )}
+
+      {onCustomLuaScriptsChange && (
+        <CustomLuaCard
+          userDir={userDir}
+          scripts={customLuaScripts}
+          onChange={onCustomLuaScriptsChange}
+          onRefresh={_onRefresh}
+        />
+      )}
 
       {/* 新建词库文件模态弹窗 */}
       {newDictModalOpen && (

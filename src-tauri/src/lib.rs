@@ -89,8 +89,74 @@ fn list_backup_snapshots(user_dir: String) -> Vec<BackupSnapshot> {
 }
 
 #[tauri::command]
-fn restore_backup_snapshot(user_dir: String, snapshot_id: String) -> Result<String, String> {
-    restore_snapshot(&user_dir, &snapshot_id)
+async fn restore_backup_snapshot(
+    user_dir: String,
+    snapshot_id: String,
+    auto_deploy: Option<bool>,
+) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let msg = restore_snapshot(&user_dir, &snapshot_id)?;
+        if auto_deploy.unwrap_or(true) {
+            let dep = trigger_deploy(None);
+            if dep.success {
+                Ok(format!("{}，并已自动重新部署生效", msg))
+            } else {
+                Ok(format!("{}（自动重新部署未完全成功：{}，请稍后手动点击重新部署）", msg, dep.message))
+            }
+        } else {
+            Ok(msg)
+        }
+    })
+    .await
+    .map_err(|e| format!("还原备份任务异常: {}", e))?
+}
+
+#[tauri::command]
+fn validate_custom_lua_script(
+    content: String,
+    component_type: String,
+) -> patcher::LuaValidationResult {
+    patcher::validate_lua_script(&content, &component_type)
+}
+
+#[tauri::command]
+fn read_custom_lua_script(user_dir: String, file_name: String) -> Result<String, String> {
+    patcher::read_custom_lua_script(&user_dir, &file_name)
+}
+
+#[tauri::command]
+fn save_custom_lua_script(
+    user_dir: String,
+    name: String,
+    content: String,
+    component_type: String,
+    enabled: bool,
+    description: String,
+) -> Result<patcher::CustomLuaScriptItem, String> {
+    patcher::save_custom_lua_script(&user_dir, &name, &content, &component_type, enabled, &description)
+}
+
+#[tauri::command]
+fn delete_custom_lua_script(user_dir: String, file_name: String) -> Result<(), String> {
+    patcher::delete_custom_lua_script(&user_dir, &file_name)
+}
+
+#[tauri::command]
+fn export_config_bundle(user_dir: String) -> Result<Option<backup::MigrationBundleResult>, String> {
+    let Some(zip_path) = backup::pick_export_bundle_path()? else {
+        return Ok(None);
+    };
+    let res = backup::export_migration_bundle(&user_dir, std::path::Path::new(&zip_path))?;
+    Ok(Some(res))
+}
+
+#[tauri::command]
+fn import_config_bundle(user_dir: String) -> Result<Option<backup::MigrationBundleResult>, String> {
+    let Some(zip_path) = backup::pick_import_bundle_path()? else {
+        return Ok(None);
+    };
+    let res = backup::import_migration_bundle(&user_dir, std::path::Path::new(&zip_path))?;
+    Ok(Some(res))
 }
 
 #[tauri::command]
@@ -728,14 +794,13 @@ async fn check_for_updates() -> Result<UpdateCheckResult, String> {
         .build()
         .map_err(|e| format!("初始化网络客户端失败: {}", e))?;
 
-    // 1. 优先访问 GitHub Releases API（包含更新日志与发布时间）
-    if let Ok(resp) = client
+    let api_err: String = match client
         .get(api_url)
         .header("Accept", "application/vnd.github+json")
         .send()
         .await
     {
-        if resp.status().is_success() {
+        Ok(resp) if resp.status().is_success() => {
             if let Ok(json_val) = resp.json::<serde_json::Value>().await {
                 let tag_name = json_val
                     .get("tag_name")
@@ -782,15 +847,25 @@ async fn check_for_updates() -> Result<UpdateCheckResult, String> {
                     });
                 }
             }
+            "解析 GitHub Release 响应失败".to_string()
         }
-    }
+        Ok(resp) => {
+            let status = resp.status().as_u16();
+            if status == 403 || status == 429 {
+                format!("GitHub API 触发限流 (HTTP {})，请稍后重试或直接打开 Releases 页面", status)
+            } else {
+                format!("GitHub 返回 HTTP {}，请稍后重试", status)
+            }
+        }
+        Err(e) => format!("无法连接至 GitHub Releases 服务，请确认网络连接或系统代理设置 ({})", e),
+    };
 
-    // 2. 回退方案：当 GitHub API 触发匿名限流 (403) 时，通过 releases/latest 重定向解析最新版本号
+    // 2. 回退方案：当 GitHub API 触发匿名限流 (403/429) 时，通过 releases/latest 重定向解析最新版本号
     let web_resp = client
         .get(web_latest_url)
         .send()
         .await
-        .map_err(|_| "无法连接至 GitHub Releases 服务，请检查网络或稍后重试".to_string())?;
+        .map_err(|_| api_err.clone())?;
 
     let final_url = web_resp.url().as_str().to_string();
     if let Some((_, tag_part)) = final_url.split_once("/releases/tag/") {
@@ -814,7 +889,7 @@ async fn check_for_updates() -> Result<UpdateCheckResult, String> {
         }
     }
 
-    Err("无法连接至 GitHub Releases 服务，请检查网络或稍后重试".to_string())
+    Err(api_err)
 }
 
 #[tauri::command]
@@ -961,31 +1036,90 @@ async fn download_and_install_update(
         if std::fs::copy(&temp_file_path, &new_exe).is_ok() {
             let _ = std::fs::remove_file(&temp_file_path);
             let pid = std::process::id();
-            let script_path = std::env::temp_dir().join(format!("rimetune_updater_{}.cmd", pid));
+            let backup_exe = current_exe.with_extension("exe.old");
+            let ps_quote = |s: &str| format!("'{}'", s.replace('\'', "''"));
+            let cur_q = ps_quote(&current_exe.to_string_lossy());
+            let new_q = ps_quote(&new_exe.to_string_lossy());
+            let bak_q = ps_quote(&backup_exe.to_string_lossy());
+            let log_q = ps_quote(&std::env::temp_dir().join("rimetune_updater.log").to_string_lossy());
+            let script_path = std::env::temp_dir().join(format!("rimetune_self_update_{}.ps1", pid));
             let script_content = format!(
-                "@echo off\r\n\
-                 chcp 65001 >nul\r\n\
-                 set \"PID={pid}\"\r\n\
-                 set \"NEW={new_exe}\"\r\n\
-                 set \"CUR={cur_exe}\"\r\n\
-                 for /L %%i in (1,1,30) do (\r\n\
-                   tasklist /FI \"PID eq %PID%\" 2>nul | find \"%PID%\" >nul || goto :replace\r\n\
-                   timeout /t 1 /nobreak >nul\r\n\
-                 )\r\n\
-                 :replace\r\n\
-                 move /Y \"%NEW%\" \"%CUR%\" >nul 2>&1\r\n\
-                 if exist \"%CUR%\" start \"\" \"%CUR%\"\r\n\
-                 del \"%~f0\" >nul 2>&1\r\n",
+                "$ErrorActionPreference = 'Stop'\r\n\
+                 $targetPid = {pid}\r\n\
+                 $cur = {cur_q}\r\n\
+                 $new = {new_q}\r\n\
+                 $bak = {bak_q}\r\n\
+                 $log = {log_q}\r\n\
+                 function Write-Log($msg) {{\r\n\
+                   try {{ Add-Content -Path $log -Value ('[' + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + '] ' + $msg) -Encoding UTF8 }} catch {{}}\r\n\
+                 }}\r\n\
+                 Write-Log \"Start self-update pid=$targetPid cur=$cur\"\r\n\
+                 try {{ Wait-Process -Id $targetPid -Timeout 25 -ErrorAction SilentlyContinue }} catch {{}}\r\n\
+                 Start-Sleep -Milliseconds 700\r\n\
+                 if (-not (Test-Path -LiteralPath $new)) {{\r\n\
+                   Write-Log \"ERROR: new exe missing: $new\"\r\n\
+                   exit 1\r\n\
+                 }}\r\n\
+                 $replaced = $false\r\n\
+                 for ($i = 1; $i -le 30; $i++) {{\r\n\
+                   try {{\r\n\
+                     if (Test-Path -LiteralPath $bak) {{ Remove-Item -LiteralPath $bak -Force -ErrorAction SilentlyContinue }}\r\n\
+                     Move-Item -LiteralPath $cur -Destination $bak -Force\r\n\
+                     try {{\r\n\
+                       Move-Item -LiteralPath $new -Destination $cur -Force\r\n\
+                       $replaced = $true\r\n\
+                       Write-Log \"Replaced successfully on attempt $i\"\r\n\
+                       break\r\n\
+                     }} catch {{\r\n\
+                       Write-Log \"Attempt $i second move failed, rolling back: $($_.Exception.Message)\"\r\n\
+                       if ((Test-Path -LiteralPath $bak) -and (-not (Test-Path -LiteralPath $cur))) {{\r\n\
+                         Move-Item -LiteralPath $bak -Destination $cur -Force -ErrorAction SilentlyContinue\r\n\
+                       }}\r\n\
+                       throw\r\n\
+                     }}\r\n\
+                   }} catch {{\r\n\
+                     Write-Log \"Attempt $i failed: $($_.Exception.Message)\"\r\n\
+                     Start-Sleep -Milliseconds 500\r\n\
+                   }}\r\n\
+                 }}\r\n\
+                 if ($replaced) {{\r\n\
+                   try {{\r\n\
+                     $workDir = Split-Path -Parent $cur\r\n\
+                     Start-Process -FilePath $cur -WorkingDirectory $workDir\r\n\
+                     Write-Log \"Launched updated exe\"\r\n\
+                   }} catch {{\r\n\
+                     Write-Log \"ERROR launching exe: $($_.Exception.Message)\"\r\n\
+                   }}\r\n\
+                   Start-Sleep -Milliseconds 1500\r\n\
+                   Remove-Item -LiteralPath $bak -Force -ErrorAction SilentlyContinue\r\n\
+                 }} else {{\r\n\
+                   Write-Log \"ERROR: failed to replace after 30 attempts\"\r\n\
+                 }}\r\n\
+                 Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue\r\n",
                 pid = pid,
-                new_exe = new_exe.display(),
-                cur_exe = current_exe.display(),
+                cur_q = cur_q,
+                new_q = new_q,
+                bak_q = bak_q,
+                log_q = log_q,
             );
-            std::fs::write(&script_path, script_content)
+            // 写入 UTF-8 BOM 以确保 Windows PowerShell 5.1 正确识别中文路径
+            let mut script_bytes = vec![0xEF, 0xBB, 0xBF];
+            script_bytes.extend_from_slice(script_content.as_bytes());
+            std::fs::write(&script_path, script_bytes)
                 .map_err(|e| format!("创建更新替换脚本失败: {}", e))?;
 
-            let mut cmd = std::process::Command::new("cmd");
-            cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
-            cmd.args(["/C", &script_path.to_string_lossy()]);
+            let mut cmd = std::process::Command::new("powershell.exe");
+            cmd.creation_flags(0x08000000 | 0x00000200); // CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP
+            cmd.current_dir(std::env::temp_dir());
+            cmd.args([
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-WindowStyle",
+                "Hidden",
+                "-File",
+                &script_path.to_string_lossy(),
+            ]);
             cmd.spawn()
                 .map_err(|e| format!("启动自动更新脚本失败: {}", e))?;
 
@@ -1194,6 +1328,14 @@ pub fn run() {
     #[cfg(target_os = "linux")]
     ensure_linux_desktop_icon();
 
+    #[cfg(target_os = "windows")]
+    if let Ok(exe) = std::env::current_exe() {
+        let old_path = exe.with_extension("exe.old");
+        if old_path.exists() {
+            let _ = std::fs::remove_file(old_path);
+        }
+    }
+
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
@@ -1245,6 +1387,12 @@ pub fn run() {
             check_schema_store_updates,
             install_or_update_schema,
             uninstall_schema_store_item,
+            validate_custom_lua_script,
+            read_custom_lua_script,
+            save_custom_lua_script,
+            delete_custom_lua_script,
+            export_config_bundle,
+            import_config_bundle,
         ])
         .run(tauri::generate_context!())
         .expect("error while running WeaselTune");
@@ -2059,7 +2207,8 @@ import_tables:
         std::fs::write(temp_dir.join("custom_dicts/idiom.dict.yaml"), "name: idiom\n").unwrap();
 
         let catalog = schema_store::get_catalog_with_local_state(u_str);
-        assert_eq!(catalog.len(), 9, "应包含 5 个开源方案 + 2 个语法模型 + 2 个扩展词库包");
+        assert_eq!(catalog.len(), 10, "应包含 5 个开源方案 + 2 个语法模型 + 2 个扩展词库包 + 1 个可选 Lua 插件");
+        assert!(catalog.iter().any(|i| i.id == "shi_emoji" && i.kind == "plugin"));
 
         let wx = catalog.iter().find(|i| i.id == "wanxiang").unwrap();
         assert_eq!(wx.variants.len(), 12, "万象应包含 Base/Lite/Pure + 9 种 Pro 辅助码变体");

@@ -228,6 +228,34 @@ export interface SchemaDictMountsInfo {
   is_ice_extended_managed: boolean;
 }
 
+export interface CustomPunctRule {
+  key: string;
+  half_shape: string;
+  full_shape: string;
+  enabled: boolean;
+}
+
+export interface CustomLuaScriptItem {
+  name: string;
+  file_name: string;
+  full_path: string;
+  component_type: 'translator' | 'filter' | 'processor' | 'segmentor' | string;
+  enabled: boolean;
+  description: string;
+  size_kb: number;
+}
+
+export interface ShiEmojiConfig {
+  enabled: boolean;
+  default_state?: 'remember' | 'on' | 'off';
+  tier: 'strict' | 'general' | 'divergent';
+  zero_key: boolean;
+  emoji_only: boolean;
+  skin: 'default' | 'light' | 'medium_light' | 'medium' | 'medium_dark' | 'dark';
+  gender: 'neutral' | 'female' | 'male';
+  adult: boolean;
+}
+
 export interface UnifiedFullConfig {
   style: WeaselStyleConfig;
   preset_schemes: ColorSchemeItem[];
@@ -238,6 +266,10 @@ export interface UnifiedFullConfig {
   schemas: SchemaItem[];
   dict_files: DictFileInfo[];
   custom_dicts: CustomDictItem[];
+  custom_punct_rules?: CustomPunctRule[];
+  custom_lua_scripts?: CustomLuaScriptItem[];
+  shi_emoji?: ShiEmojiConfig;
+  shi_emoji_installed?: boolean;
 }
 
 export interface CustomPhraseItem {
@@ -320,7 +352,7 @@ export interface SchemaStoreItem {
   description: string;
   repo: string;
   repo_url: string;
-  kind: 'schema' | 'grammar' | 'dict' | string;
+  kind: 'schema' | 'grammar' | 'dict' | 'plugin' | string;
   tags: string[];
   variants: SchemaVariantSpec[];
   default_variant: string;
