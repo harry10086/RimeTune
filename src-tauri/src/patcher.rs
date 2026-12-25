@@ -7253,7 +7253,6 @@ pub fn save_unified_config(user_dir: &str, config: UnifiedFullConfig) -> Result<
             ));
             rime_ice_yaml.push_str(&custom_punct_yaml_block);
             rime_ice_yaml.push_str(stats_filter_block);
-            rime_ice_yaml.push_str(&custom_lua_yaml_block);
             rime_ice_yaml.push_str(&shi_emoji_schema_block);
 
             if has_custom_dicts {
@@ -7289,6 +7288,7 @@ pub fn save_unified_config(user_dir: &str, config: UnifiedFullConfig) -> Result<
                 rime_ice_yaml.push_str("    - lua_translator@*markdown_translator@markdown\n");
                 rime_ice_yaml.push_str("    - lua_translator@*force_gc\n");
             }
+            rime_ice_yaml.push_str(&custom_lua_yaml_block);
             if !config.rime_ice_toggles.enable_radical_pinyin {
                 rime_ice_yaml.push_str("\n  # 禁用部件拆字反查 (radical_pinyin)\n");
                 rime_ice_yaml.push_str("  \"recognizer/patterns/radical_lookup\": \"\"\n");
