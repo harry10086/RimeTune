@@ -26,12 +26,12 @@ import {
   LayoutDashboard,
   Palette,
   Sparkles,
+  SlidersHorizontal,
   Download,
   Keyboard,
   BookA,
   Monitor,
   History,
-  ChartColumnBig,
   RefreshCw,
   Save,
   CheckCircle2,
@@ -412,8 +412,12 @@ export function App() {
     }
 
     try {
+      // 在「外观与皮肤」/「应用专属规则」页保存时，仅写入前端配置文件（weasel.custom.yaml / squirrel.custom.yaml / fcitx5.custom.yaml），
+      // 不重写 default.custom.yaml / wanxiang.custom.yaml 等方案补丁，避免覆盖用户在 Ctrl+~ 中切换的开关状态
+      const onlyWeasel = activeTab === 'appearance' || activeTab === 'app_rules';
+
       // 联动保存自定义短语：若在短语页面修改未单独保存，在此一同写入当前激活的短语文件
-      if (phrases && phrases.length > 0) {
+      if (!onlyWeasel && phrases && phrases.length > 0) {
         try {
           const fileToSave = activePhraseFile || env.recommended_phrase_file || 'custom_phrase.txt';
           await invoke('save_phrases', {
@@ -431,6 +435,7 @@ export function App() {
         userDir: env.rime_user_dir,
         config,
         autoDeploy,
+        onlyWeasel,
       });
       setLastDeployResult(res);
       showToast(res.message, res.success ? 'success' : 'error');
@@ -591,9 +596,9 @@ export function App() {
   const navItems = [
     { id: 'dashboard', label: '仪表盘', icon: LayoutDashboard },
     { id: 'schema_store', label: '方案下载与更新', icon: Download },
-    { id: 'stats', label: '打字统计', icon: ChartColumnBig },
+    { id: 'rime_ice', label: '方案与词库', icon: Sparkles },
+    { id: 'schema_features', label: '方案特性开关', icon: SlidersHorizontal },
     { id: 'appearance', label: '外观与皮肤', icon: Palette },
-    { id: 'rime_ice', label: '拼音方案与词库', icon: Sparkles },
     { id: 'keys', label: '输入行为与按键', icon: Keyboard },
     { id: 'phrases', label: '自定义短语', icon: BookA },
     { id: 'app_rules', label: '应用专属规则', icon: Monitor },
@@ -869,17 +874,20 @@ export function App() {
           ) : (
             <>
               {activeTab === 'dashboard' && (
-                <DashboardView
-                  env={env}
-                  loading={loading}
-                  onRefreshEnv={loadInitialData}
-                  onDeploy={handleDeployOnly}
-                  deploying={deploying}
-                  lastDeployResult={lastDeployResult}
-                  onNavigate={setActiveTab}
-                  enableGrammar={Boolean(config?.rime_ice_toggles?.enable_grammar)}
-                  activeGrammarModel={config?.rime_ice_toggles?.grammar_model || ''}
-                />
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '22px' }}>
+                  <DashboardView
+                    env={env}
+                    loading={loading}
+                    onRefreshEnv={loadInitialData}
+                    onDeploy={handleDeployOnly}
+                    deploying={deploying}
+                    lastDeployResult={lastDeployResult}
+                    onNavigate={setActiveTab}
+                    enableGrammar={Boolean(config?.rime_ice_toggles?.enable_grammar)}
+                    activeGrammarModel={config?.rime_ice_toggles?.grammar_model || ''}
+                  />
+                  <StatsView userDir={env?.rime_user_dir} showToast={showToast} />
+                </div>
               )}
 
               {activeTab === 'appearance' && config && (
@@ -913,8 +921,9 @@ export function App() {
                 />
               )}
 
-              {activeTab === 'rime_ice' && config && (
+              {(activeTab === 'rime_ice' || activeTab === 'schema_features') && config && (
                 <RimeIceView
+                  mode={activeTab === 'rime_ice' ? 'schema_dicts' : 'switches'}
                   fuzzy={config.fuzzy_pinyin}
                   toggles={config.rime_ice_toggles}
                   dictFiles={config.dict_files}
@@ -999,8 +1008,6 @@ export function App() {
                   deployerPath={env?.deployer_path}
                 />
               )}
-
-              {activeTab === 'stats' && <StatsView userDir={env?.rime_user_dir} showToast={showToast} />}
 
               {activeTab === 'schema_store' && (
                 <SchemaStoreView

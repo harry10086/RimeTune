@@ -4,6 +4,27 @@
 
 ---
 
+## v0.4.1
+
+### 🧭 导航结构重构
+* **拆分「方案与词库」/「方案特性开关」并内嵌「打字统计」**：
+  - 原「拼音方案与词库」拆分为 **「方案与词库」**（方案特色介绍、方案选择与词库管理）和 **「方案特性开关」**（模糊音、中英释义、方案开关、Octagram 语言模型、候选排序、自定义 Lua 与诗Emoji），按页面模式按需拉取数据；
+  - 将 **「打字统计」** 嵌入 **「仪表盘」** 下方展示，移除独立侧边栏入口，侧边栏精简重排为 9 项。
+
+### 🐛 问题修复与跨平台适配（同步 WeaselTune v0.3.6）
+* **外观与应用规则保存与方案补丁解耦 (`save_weasel_config`)**：
+  - 在「外观与皮肤」与「应用专属规则」页面保存时，仅写入当前平台的前端配置文件，不再触碰 `user.yaml`、`default.custom.yaml` 或任何方案 `*.custom.yaml`（避免覆盖用户在 `Ctrl+~` 中切换的注释/方案开关）：
+    - **Windows**：`weasel.custom.yaml`
+    - **macOS**：`squirrel.custom.yaml`（完整保留 `ABGR`、`srgb`、`border_color = back_color` 等鼠须管修复）
+    - **Linux**：清理残留 `weasel.custom.yaml`，写入 `fcitx5.custom.yaml`、`fcitx5.yaml` 及 `build/fcitx5.yaml`
+* **万象拼音与预览修复**：
+  - 修正万象方案因 `translator/spelling_hints: 30` 误判注音开关开启的问题；
+  - 保存万象补丁时保留并以官方 `speller/algebra.__patch` 格式补种 `wanxiang_algebra:/...` 规则，修复 `/zrm`、`/flypy`、`/mspy`、`/pinyin` 等斜杠切换双拼/全拼指令失效问题；双拼布局下自动跳过全拼模糊音代数规则，并修正 `/wx` 指令说明；
+  - `CandidatePreview` 按方案家族准确控制英文释义预览（保留 macOS `px` 与 Windows `pt` 字号单位差异）；
+  - 修复方案特色卡片中过长触发指令标题不换行溢出问题，并在「自定义标点映射」说明中补充标注「仅在中文输入 + 中文标点模式下生效」。
+
+---
+
 ## v0.4.0
 
 ### ✨ 新特性

@@ -35,6 +35,7 @@ interface SchemaStateConfig {
 }
 
 interface RimeIceViewProps {
+  mode?: 'full' | 'schema_dicts' | 'switches';
   fuzzy: FuzzyPinyinConfig;
   toggles: RimeIceToggles;
   dictFiles?: DictFileInfo[];
@@ -59,6 +60,7 @@ interface RimeIceViewProps {
 }
 
 export const RimeIceView: React.FC<RimeIceViewProps> = ({
+  mode = 'full',
   fuzzy,
   toggles,
   dictFiles,
@@ -81,6 +83,8 @@ export const RimeIceView: React.FC<RimeIceViewProps> = ({
   onRefresh: _onRefresh,
   deployCount,
 }) => {
+  const showSchemaDicts = mode === 'full' || mode === 'schema_dicts';
+  const showSwitches = mode === 'full' || mode === 'switches';
   // 过滤内部反查专用组件（如 radical_pinyin 部件拆字、wanxiang_reverse 反查辅码）
   const validSchemas = useMemo(() => {
     return schemas.filter((s) => s.id !== 'radical_pinyin' && s.id !== 'wanxiang_reverse');
@@ -232,7 +236,7 @@ export const RimeIceView: React.FC<RimeIceViewProps> = ({
 
   // 专门拉取“方案特色智能功能与快捷指令手册”（切换仅改变手册展示，绝不干扰当前方案配置）
   useEffect(() => {
-    if (!userDir) return;
+    if (!userDir || !showSchemaDicts) return;
     setFeaturesLoading(true);
     invoke<SchemeFeatureItem[]>('get_schema_features', {
       userDir,
@@ -241,19 +245,21 @@ export const RimeIceView: React.FC<RimeIceViewProps> = ({
       .then((res) => setFeatures(res))
       .catch((err) => console.error('Failed to get schema features:', err))
       .finally(() => setFeaturesLoading(false));
-  }, [userDir, manualSchemaId]);
+  }, [userDir, manualSchemaId, showSchemaDicts]);
 
   // 拉取当前主方案的词库挂载、外挂词库以及模糊音/特性开关状态
   useEffect(() => {
     if (!userDir) return;
-    setMountsLoading(true);
-    invoke<SchemaDictMountsInfo>('get_schema_dict_mounts', {
-      userDir,
-      schemaId: selectedSchemaId,
-    })
-      .then((res) => setMountsInfo(res))
-      .catch((err) => console.error('Failed to get schema dict mounts:', err))
-      .finally(() => setMountsLoading(false));
+    if (showSchemaDicts) {
+      setMountsLoading(true);
+      invoke<SchemaDictMountsInfo>('get_schema_dict_mounts', {
+        userDir,
+        schemaId: selectedSchemaId,
+      })
+        .then((res) => setMountsInfo(res))
+        .catch((err) => console.error('Failed to get schema dict mounts:', err))
+        .finally(() => setMountsLoading(false));
+    }
 
     // 按方案动态拉取该方案专属的模糊音与特性开关状态
     invoke<SchemaStateConfig>('get_schema_state_config', {
@@ -369,7 +375,9 @@ export const RimeIceView: React.FC<RimeIceViewProps> = ({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '22px' }}>
-      {/* 方案特色智能功能与快捷指令手册专区 */}
+      {showSchemaDicts && (
+        <>
+          {/* 方案特色智能功能与快捷指令手册专区 */}
       <div className="glass-panel" style={{ padding: '24px', borderRadius: '16px' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -502,8 +510,8 @@ export const RimeIceView: React.FC<RimeIceViewProps> = ({
                   cursor: 'help',
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
+                <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '6px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '5px 6px', minWidth: 0, flex: 1 }}>
                     <span
                       className="mono"
                       style={{
@@ -512,9 +520,12 @@ export const RimeIceView: React.FC<RimeIceViewProps> = ({
                         backgroundColor: 'rgba(56, 189, 248, 0.15)',
                         color: 'var(--accent)',
                         fontWeight: 700,
-                        fontSize: '12px',
+                        fontSize: '11.5px',
                         border: '1px solid rgba(56, 189, 248, 0.3)',
-                        flexShrink: 0,
+                        maxWidth: '100%',
+                        whiteSpace: 'normal',
+                        overflowWrap: 'anywhere',
+                        lineHeight: 1.35,
                       }}
                     >
                       {item.trigger}
@@ -527,6 +538,8 @@ export const RimeIceView: React.FC<RimeIceViewProps> = ({
                         overflow: 'hidden',
                         textOverflow: 'ellipsis',
                         whiteSpace: 'nowrap',
+                        minWidth: 0,
+                        flex: '1 1 120px',
                       }}
                     >
                       {item.name}
@@ -1310,7 +1323,11 @@ export const RimeIceView: React.FC<RimeIceViewProps> = ({
           </table>
         </div>
       </div>
+        </>
+      )}
 
+      {showSwitches && (
+        <>
       {/* 拼音运算与模糊音 */}
       <div className="glass-panel" style={{ padding: '24px', borderRadius: '16px' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '17px', fontWeight: 700, color: 'var(--text-main)', marginBottom: '8px' }}>
@@ -2392,9 +2409,11 @@ export const RimeIceView: React.FC<RimeIceViewProps> = ({
           onRefresh={_onRefresh}
         />
       )}
+        </>
+      )}
 
       {/* 新建词库文件模态弹窗 */}
-      {newDictModalOpen && (
+      {showSchemaDicts && newDictModalOpen && (
         <div
           style={{
             position: 'fixed',

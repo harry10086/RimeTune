@@ -3063,9 +3063,9 @@ pub fn detect_schema_features(user_dir: &str, schema_id: &str) -> Vec<SchemeFeat
             category: "assist".to_string(),
         });
         features.push(SchemeFeatureItem {
-            trigger: "/zrm / /flypy / /mspy / /pinyin / /wx".to_string(),
+            trigger: "/zrm / /flypy / /mspy / /pinyin".to_string(),
             name: "输入代码即时切换双拼/全拼方案 (万象特色)".to_string(),
-            description: "无需进入 Rime 菜单，在任意输入窗口直接输入方案代号即可秒级无缝切换双拼布局或全拼。".to_string(),
+            description: "无需进入 Rime 菜单，在任意输入窗口直接输入方案代号（如 /zrm、/flypy、/mspy、/pinyin）即可切换双拼布局或全拼（仅 Base / Pro 版内置 set_input_types Lua）。注意：/wx 为查看万象版本号指令。".to_string(),
             example: "输入 /flypy ➔ 切为小鹤双拼；输入 /zrm ➔ 切为自然码；输入 /pinyin ➔ 切为全拼".to_string(),
             category: "tools".to_string(),
         });
@@ -5044,8 +5044,10 @@ pub fn get_schema_toggles_and_fuzzy(user_dir: &str, schema_id: &str) -> SchemaSt
                 if let Some(b) = detect_any_switch(&val, &["emoji", "emoji_suggestion"]) {
                     toggles.emoji = b;
                 }
-                if let Some(b) = detect_spelling_hints_from_val(&val) {
-                    toggles.spelling_hints = b;
+                if !schema_id.starts_with("wanxiang") {
+                    if let Some(b) = detect_spelling_hints_from_val(&val) {
+                        toggles.spelling_hints = b;
+                    }
                 }
                 if let Some(b) = detect_switch_reset(&val, "chinese_english") { toggles.chinese_english = b; }
                 if let Some(b) = detect_switch_reset(&val, "mars") { toggles.mars = b; }
@@ -5146,7 +5148,9 @@ pub fn get_schema_toggles_and_fuzzy(user_dir: &str, schema_id: &str) -> SchemaSt
                 if let Some(b) = detect_schema_switch_state(&val, user_dir, schema_id, &["super_tips"]) { toggles.super_tips = b; }
                 if let Some(b) = detect_schema_switch_state(&val, user_dir, schema_id, &["charset_filter"]) { toggles.charset_filter = b; }
                 if let Some(b) = detect_schema_switch_state(&val, user_dir, schema_id, &["abbrev"]) { toggles.abbrev = b; }
-                if let Some(b) = detect_spelling_hints_from_val(&val) { toggles.spelling_hints = b; }
+                if !schema_id.starts_with("wanxiang") {
+                    if let Some(b) = detect_spelling_hints_from_val(&val) { toggles.spelling_hints = b; }
+                }
                 if let Some(b) = detect_schema_switch_state(&val, user_dir, schema_id, &["tone_hint"]) {
                     toggles.spelling_hints = b;
                 }
@@ -6014,7 +6018,9 @@ pub fn load_unified_config(user_dir: &str) -> UnifiedFullConfig {
                     if let Some(b) = detect_switch_reset(&val, "super_tips") { rime_ice_toggles.super_tips = b; }
                     if let Some(b) = detect_switch_reset(&val, "charset_filter") { rime_ice_toggles.charset_filter = b; }
                     if let Some(b) = detect_switch_reset(&val, "abbrev") { rime_ice_toggles.abbrev = b; }
-                    if let Some(b) = detect_spelling_hints_from_val(&val) { rime_ice_toggles.spelling_hints = b; }
+                    if !sid.starts_with("wanxiang") {
+                        if let Some(b) = detect_spelling_hints_from_val(&val) { rime_ice_toggles.spelling_hints = b; }
+                    }
                     if let Some(b) = detect_switch_reset(&val, "dict_comment") { rime_ice_toggles.dict_comment = b; }
                     detect_sorting_and_pin_from_val(&val, &mut rime_ice_toggles, &mut has_custom_pin, false);
 
@@ -6093,7 +6099,9 @@ pub fn load_unified_config(user_dir: &str) -> UnifiedFullConfig {
                     if let Some(b) = detect_schema_switch_state(&val, user_dir, sid, &["super_tips"]) { rime_ice_toggles.super_tips = b; }
                     if let Some(b) = detect_schema_switch_state(&val, user_dir, sid, &["charset_filter"]) { rime_ice_toggles.charset_filter = b; }
                     if let Some(b) = detect_schema_switch_state(&val, user_dir, sid, &["abbrev"]) { rime_ice_toggles.abbrev = b; }
-                    if let Some(b) = detect_spelling_hints_from_val(&val) { rime_ice_toggles.spelling_hints = b; }
+                    if !sid.starts_with("wanxiang") {
+                        if let Some(b) = detect_spelling_hints_from_val(&val) { rime_ice_toggles.spelling_hints = b; }
+                    }
                     if let Some(b) = detect_schema_switch_state(&val, user_dir, sid, &["tone_hint"]) {
                         rime_ice_toggles.spelling_hints = b;
                     }
@@ -6276,17 +6284,13 @@ pub fn load_unified_config(user_dir: &str) -> UnifiedFullConfig {
     }
 }
 
-pub fn save_unified_config(user_dir: &str, config: UnifiedFullConfig) -> Result<(), String> {
+/// 仅保存前端外观与专属应用规则补丁（Windows: weasel.custom.yaml，macOS: squirrel.custom.yaml，Linux: fcitx5.custom.yaml / fcitx5.yaml），
+/// 不触碰 user.yaml、default.custom.yaml 或任何方案的 *.custom.yaml（避免改皮肤时意外覆盖万象等方案的开关/注音状态）
+pub fn save_weasel_config(user_dir: &str, config: &UnifiedFullConfig) -> Result<(), String> {
     let u_path = Path::new(user_dir);
     if !u_path.exists() {
         fs::create_dir_all(u_path).map_err(|e| e.to_string())?;
     }
-
-    // 0. 同步维护 user.yaml 运行时状态，确保切换即刻真实生效
-    let primary_schema_id = config.schemas.iter()
-        .find(|s| s.enabled && s.id != "radical_pinyin" && s.id != "wanxiang_reverse")
-        .map(|s| s.id.as_str());
-    update_user_yaml_options(user_dir, &config.rime_ice_toggles, primary_schema_id);
 
     let is_linux = cfg!(target_os = "linux") || user_dir.contains("fcitx5") || user_dir.contains("ibus");
     let is_macos = cfg!(target_os = "macos") || user_dir.contains("Library/Rime");
@@ -6628,51 +6632,8 @@ pub fn save_unified_config(user_dir: &str, config: UnifiedFullConfig) -> Result<
         validate_yaml(&weasel_yaml, "squirrel.custom.yaml")?;
         fs::write(u_path.join("squirrel.custom.yaml"), &weasel_yaml)
             .map_err(|e| format!("写入 squirrel.custom.yaml 失败: {}", e))?;
-    } else if !is_linux {
-        validate_yaml(&weasel_yaml, "weasel.custom.yaml")?;
-        fs::write(u_path.join("weasel.custom.yaml"), &weasel_yaml)
-            .map_err(|e| format!("写入 weasel.custom.yaml 失败: {}", e))?;
-    }
-
-    // 持久化自定义标点映射、自定义 Lua 挂载元数据与诗Emoji偏好，避免保存部署时丢失
-    {
-        let mut meta = load_custom_patches_meta(user_dir);
-        meta.punct_rules = config.custom_punct_rules.clone();
-        meta.lua_scripts.clear();
-        for s in &config.custom_lua_scripts {
-            if let Ok(stem) = sanitize_lua_script_name(&s.name) {
-                meta.lua_scripts.insert(
-                    stem,
-                    CustomLuaMeta {
-                        component_type: normalize_lua_component_type(&s.component_type),
-                        enabled: s.enabled,
-                        description: s.description.clone(),
-                    },
-                );
-            }
-        }
-        meta.shi_emoji = Some(config.shi_emoji.clone());
-        let _ = save_custom_patches_meta(user_dir, &meta);
-    }
-
-    let shi_emoji_installed = u_path.join("lua").join("shi_emoji").join("filter.lua").exists();
-    let shi_emoji_active = config.shi_emoji.enabled && shi_emoji_installed;
-    let shi_emoji_schema_block = build_shi_emoji_schema_yaml_block(&config.shi_emoji, shi_emoji_active);
-    let custom_punct_yaml_block = build_custom_punct_yaml_block(&config.custom_punct_rules);
-    let custom_lua_yaml_block = build_custom_lua_yaml_block_with_options(
-        &config.custom_lua_scripts,
-        0,
-        shi_emoji_active,
-    );
-    // 薄荷拼音自身占用 engine/translators/@before 0 挂载 custom_phrase，自定义 Lua 翻译器顺延至 @before 1 起，避免重复键
-    let custom_lua_yaml_block_mint = build_custom_lua_yaml_block_with_options(
-        &config.custom_lua_scripts,
-        1,
-        shi_emoji_active,
-    );
-
-    // 在 Linux 环境下清理可能残留的历史 weasel.custom.yaml，并写入 fcitx5.custom.yaml 与 fcitx5.yaml
-    if is_linux {
+    } else if is_linux {
+        // 在 Linux 环境下清理可能残留的历史 weasel.custom.yaml，并写入 fcitx5.custom.yaml 与 fcitx5.yaml
         if u_path.join("weasel.custom.yaml").exists() {
             let _ = fs::remove_file(u_path.join("weasel.custom.yaml"));
         }
@@ -6711,7 +6672,67 @@ pub fn save_unified_config(user_dir: &str, config: UnifiedFullConfig) -> Result<
         let build_dir = u_path.join("build");
         let _ = fs::create_dir_all(&build_dir);
         let _ = fs::write(build_dir.join("fcitx5.yaml"), &fcitx5_compiled);
+    } else {
+        validate_yaml(&weasel_yaml, "weasel.custom.yaml")?;
+        fs::write(u_path.join("weasel.custom.yaml"), &weasel_yaml)
+            .map_err(|e| format!("写入 weasel.custom.yaml 失败: {}", e))?;
     }
+    Ok(())
+}
+
+pub fn save_unified_config(user_dir: &str, config: UnifiedFullConfig) -> Result<(), String> {
+    let u_path = Path::new(user_dir);
+    if !u_path.exists() {
+        fs::create_dir_all(u_path).map_err(|e| e.to_string())?;
+    }
+
+    // 0. 同步维护 user.yaml 运行时状态，确保切换即刻真实生效
+    let primary_schema_id = config.schemas.iter()
+        .find(|s| s.enabled && s.id != "radical_pinyin" && s.id != "wanxiang_reverse")
+        .map(|s| s.id.as_str());
+    update_user_yaml_options(user_dir, &config.rime_ice_toggles, primary_schema_id);
+
+    // 1. 保存平台前端配置（weasel.custom.yaml / squirrel.custom.yaml / fcitx5.custom.yaml）
+    save_weasel_config(user_dir, &config)?;
+
+    let is_linux = cfg!(target_os = "linux") || user_dir.contains("fcitx5") || user_dir.contains("ibus");
+
+    // 持久化自定义标点映射、自定义 Lua 挂载元数据与诗Emoji偏好，避免保存部署时丢失
+    {
+        let mut meta = load_custom_patches_meta(user_dir);
+        meta.punct_rules = config.custom_punct_rules.clone();
+        meta.lua_scripts.clear();
+        for s in &config.custom_lua_scripts {
+            if let Ok(stem) = sanitize_lua_script_name(&s.name) {
+                meta.lua_scripts.insert(
+                    stem,
+                    CustomLuaMeta {
+                        component_type: normalize_lua_component_type(&s.component_type),
+                        enabled: s.enabled,
+                        description: s.description.clone(),
+                    },
+                );
+            }
+        }
+        meta.shi_emoji = Some(config.shi_emoji.clone());
+        let _ = save_custom_patches_meta(user_dir, &meta);
+    }
+
+    let shi_emoji_installed = u_path.join("lua").join("shi_emoji").join("filter.lua").exists();
+    let shi_emoji_active = config.shi_emoji.enabled && shi_emoji_installed;
+    let shi_emoji_schema_block = build_shi_emoji_schema_yaml_block(&config.shi_emoji, shi_emoji_active);
+    let custom_punct_yaml_block = build_custom_punct_yaml_block(&config.custom_punct_rules);
+    let custom_lua_yaml_block = build_custom_lua_yaml_block_with_options(
+        &config.custom_lua_scripts,
+        0,
+        shi_emoji_active,
+    );
+    // 薄荷拼音自身占用 engine/translators/@before 0 挂载 custom_phrase，自定义 Lua 翻译器顺延至 @before 1 起，避免重复键
+    let custom_lua_yaml_block_mint = build_custom_lua_yaml_block_with_options(
+        &config.custom_lua_scripts,
+        1,
+        shi_emoji_active,
+    );
 
     // 2. 保存 default.custom.yaml (输入方案与中英按键)
     let mut default_yaml = String::new();
@@ -7445,6 +7466,58 @@ pub fn save_unified_config(user_dir: &str, config: UnifiedFullConfig) -> Result<
     for wx_id in &wx_ids {
         let wx_schema = u_path.join(format!("{}.schema.yaml", wx_id));
         if wx_schema.exists() || config.schemas.iter().any(|s| s.enabled && s.id == *wx_id) {
+            // 保留原万象 .custom.yaml 中的 speller/algebra（含 wanxiang_algebra:/... 规则）；
+            // 若原 .custom.yaml 缺失该规则，则自动从本机 <wx_id>.schema.yaml 补种，
+            // 确保万象内置的 /zrm、/flypy、/mspy、/pinyin、/jjf、/zjf 等即时切换指令始终可用
+            let existing_wx_custom = u_path.join(format!("{}.custom.yaml", wx_id));
+            let mut preserved_wx_algebra: Vec<String> = Vec::new();
+            let extract_wx_algebra_from_node = |node: &serde_yaml::Value, out: &mut Vec<String>| {
+                let seq_opt = node.as_sequence().or_else(|| {
+                    node.as_mapping()
+                        .and_then(|m| m.get(&serde_yaml::Value::String("__patch".to_string())))
+                        .and_then(|v| v.as_sequence())
+                });
+                let Some(seq) = seq_opt else {
+                    return;
+                };
+                let has_wx_ref = seq.iter().any(|item| {
+                    item.as_str()
+                        .map(|s| s.contains("wanxiang_algebra:/"))
+                        .unwrap_or(false)
+                });
+                if has_wx_ref {
+                    for item in seq {
+                        if let Some(s) = item.as_str() {
+                            if s.contains("wanxiang_algebra:/") && !out.contains(&s.to_string()) {
+                                out.push(s.to_string());
+                            }
+                        }
+                    }
+                }
+            };
+            if existing_wx_custom.exists() {
+                if let Ok(raw) = fs::read_to_string(&existing_wx_custom) {
+                    if let Ok(val) = serde_yaml::from_str::<serde_yaml::Value>(&raw) {
+                        if let Some(patch_map) = val.get("patch").and_then(|p| p.as_mapping()) {
+                            for key in &["speller/algebra", "speller/algebra/__patch", "speller/algebra/+"] {
+                                if let Some(node) = patch_map.get(&serde_yaml::Value::String((*key).to_string())) {
+                                    extract_wx_algebra_from_node(node, &mut preserved_wx_algebra);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if preserved_wx_algebra.is_empty() && wx_schema.exists() {
+                if let Ok(raw) = fs::read_to_string(&wx_schema) {
+                    if let Ok(val) = serde_yaml::from_str::<serde_yaml::Value>(&raw) {
+                        if let Some(node) = val.get("speller").and_then(|sp| sp.get("algebra")) {
+                            extract_wx_algebra_from_node(node, &mut preserved_wx_algebra);
+                        }
+                    }
+                }
+            }
+
             let mut wx_yaml = String::new();
             wx_yaml.push_str("# RimeTune 生成的万象拼音专属定制补丁\n");
             wx_yaml.push_str("patch:\n");
@@ -7493,7 +7566,19 @@ pub fn save_unified_config(user_dir: &str, config: UnifiedFullConfig) -> Result<
             wx_yaml.push_str("  \"translator/spelling_hints\": 30\n");
             wx_yaml.push_str("  \"translator/always_show_comments\": true\n");
 
-            wx_yaml.push_str(&fuzzy_yaml_block);
+            let wx_is_non_full_pinyin = !preserved_wx_algebra.is_empty()
+                && !preserved_wx_algebra.iter().any(|s| s.contains("全拼"));
+            if !preserved_wx_algebra.is_empty() {
+                wx_yaml.push_str("\n  # 保留万象方案布局与辅助码规则（支持 /zrm、/flypy、/mspy、/pinyin、/jjf、/zjf 等指令切换）\n");
+                wx_yaml.push_str("  speller/algebra:\n");
+                wx_yaml.push_str("    __patch:\n");
+                for line in &preserved_wx_algebra {
+                    wx_yaml.push_str(&format!("      - {}\n", line));
+                }
+            }
+            if !wx_is_non_full_pinyin {
+                wx_yaml.push_str(&fuzzy_yaml_block);
+            }
             let wx_bindings_block = build_schema_bindings_block(&[
                 ("always", "Control+e", "chinese_english"),
                 ("always", "Control+Shift+E", "chinese_english"),

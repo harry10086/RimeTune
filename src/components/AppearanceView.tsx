@@ -502,7 +502,13 @@ hilited_candidate_label_color: 0xFFD9F99D`;
       </div>
 
       {/* 实时渲染预览区 (所见即所得，颜色调整立刻生效) */}
-      <CandidatePreview styleConfig={styleConfig} activeScheme={currentScheme} toggles={toggles} platform={env?.platform} />
+      <CandidatePreview
+        styleConfig={styleConfig}
+        activeScheme={currentScheme}
+        toggles={toggles}
+        platform={env?.platform}
+        activeSchemaId={env?.active_schema_id}
+      />
 
       {/* 选项配置面板 */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '18px' }}>

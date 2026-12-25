@@ -9,7 +9,7 @@ pub mod schema_store;
 use detector::{inspect_environment, EnvironmentStatus};
 use deployer::{trigger_deploy, install_linux_plugins as install_linux_plugins_impl, DeployResult};
 use backup::{create_snapshot, list_snapshots, restore_snapshot, compare_diff, BackupSnapshot, DiffItem};
-use patcher::{load_unified_config, save_unified_config, UnifiedFullConfig};
+use patcher::{load_unified_config, save_unified_config, save_weasel_config, UnifiedFullConfig};
 use phrases::{read_custom_phrases, save_custom_phrases as save_phrases_impl, CustomPhraseItem};
 use sync::{
     read_installation_sync_config, save_installation_sync_config,
@@ -27,13 +27,26 @@ fn get_full_config(user_dir: String) -> UnifiedFullConfig {
 }
 
 #[tauri::command]
-async fn save_config_and_deploy(user_dir: String, config: UnifiedFullConfig, auto_deploy: bool) -> Result<DeployResult, String> {
+async fn save_config_and_deploy(
+    user_dir: String,
+    config: UnifiedFullConfig,
+    auto_deploy: bool,
+    only_weasel: Option<bool>,
+) -> Result<DeployResult, String> {
     tauri::async_runtime::spawn_blocking(move || {
+        let weasel_only = only_weasel.unwrap_or(false);
+
         // 1. 自动写入备份快照
         let _ = create_snapshot(&user_dir, Some("auto_save"));
 
-        // 2. 安全写入 patch 补丁文件
-        save_unified_config(&user_dir, config)?;
+        if weasel_only {
+            // 仅保存平台前端配置（weasel.custom.yaml / squirrel.custom.yaml / fcitx5.custom.yaml），
+            // 不重写 user.yaml、default.custom.yaml 或任何方案 *.custom.yaml
+            save_weasel_config(&user_dir, &config)?;
+        } else {
+            // 2. 安全写入 patch 补丁文件
+            save_unified_config(&user_dir, config)?;
+        }
 
         // 3. 按需触发静默重新部署
         if auto_deploy {
@@ -42,7 +55,11 @@ async fn save_config_and_deploy(user_dir: String, config: UnifiedFullConfig, aut
         } else {
             Ok(DeployResult {
                 success: true,
-                message: "配置已保存至补丁文件（未触发重新部署）".to_string(),
+                message: if weasel_only {
+                    "外观与应用规则已保存（未触碰方案补丁，未触发重新部署）".to_string()
+                } else {
+                    "配置已保存至补丁文件（未触发重新部署）".to_string()
+                },
                 deployer_used: String::new(),
             })
         }
@@ -2573,6 +2590,116 @@ GPT模型\tgpt mo xing\t100
         patcher::delete_custom_dict_file(u_str, "idiom.dict.yaml").unwrap();
         assert!(!src_dict.exists());
         assert!(!wx_dict_path.exists());
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_save_weasel_config_leaves_schema_patches_untouched() {
+        let temp_dir = std::env::temp_dir().join(format!(
+            "rimetune_test_weasel_only_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let _ = std::fs::remove_dir_all(&temp_dir);
+        std::fs::create_dir_all(&temp_dir).unwrap();
+        let u_str = temp_dir.to_str().unwrap();
+
+        let original_wx = "# user wanxiang patch\npatch:\n  \"translator/spelling_hints\": 30\n  \"switches/@9/reset\": 0\n";
+        let original_def = "# user default patch\npatch:\n  schema_list:\n    - schema: wanxiang\n";
+        std::fs::write(temp_dir.join("wanxiang.schema.yaml"), "schema:\n  schema_id: wanxiang\n").unwrap();
+        std::fs::write(temp_dir.join("wanxiang.custom.yaml"), original_wx).unwrap();
+        std::fs::write(temp_dir.join("default.custom.yaml"), original_def).unwrap();
+
+        let mut cfg = patcher::load_unified_config(u_str);
+        assert!(!cfg.rime_ice_toggles.spelling_hints, "万象 translator/spelling_hints: 30 且 tone_hint reset=0 时不应误判为开启注音");
+        cfg.style.color_scheme = "nord".to_string();
+        cfg.style.color_scheme_dark = Some("aqua".to_string());
+        // 即使内存中 spelling_hints 被误设为 true，仅保存外观也绝不能改动 wanxiang.custom.yaml / default.custom.yaml
+        cfg.rime_ice_toggles.spelling_hints = true;
+        patcher::save_weasel_config(u_str, &cfg).unwrap();
+
+        let host_file = if cfg!(target_os = "macos") {
+            "squirrel.custom.yaml"
+        } else if cfg!(target_os = "linux") {
+            "fcitx5.custom.yaml"
+        } else {
+            "weasel.custom.yaml"
+        };
+        assert!(temp_dir.join(host_file).exists(), "应写入当前平台前端配置文件: {}", host_file);
+        if !cfg!(target_os = "linux") {
+            let after = std::fs::read_to_string(temp_dir.join(host_file)).unwrap();
+            assert!(after.contains("\"style/color_scheme\": \"nord\""));
+            assert!(after.contains("\"style/color_scheme_dark\": \"aqua\""));
+        }
+        assert_eq!(
+            std::fs::read_to_string(temp_dir.join("wanxiang.custom.yaml")).unwrap(),
+            original_wx,
+            "仅保存皮肤时绝不应修改 wanxiang.custom.yaml"
+        );
+        assert_eq!(
+            std::fs::read_to_string(temp_dir.join("default.custom.yaml")).unwrap(),
+            original_def,
+            "仅保存皮肤时绝不应修改 default.custom.yaml"
+        );
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_wanxiang_preserves_speller_algebra_for_slash_switch() {
+        let temp_dir = std::env::temp_dir().join(format!(
+            "rimetune_test_wx_algebra_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let _ = std::fs::remove_dir_all(&temp_dir);
+        std::fs::create_dir_all(&temp_dir).unwrap();
+        let u_str = temp_dir.to_str().unwrap();
+
+        std::fs::write(
+            temp_dir.join("wanxiang_pro.schema.yaml"),
+            "schema:\n  schema_id: wanxiang_pro\n  name: 万象拼音Pro\n",
+        )
+        .unwrap();
+        std::fs::write(
+            temp_dir.join("wanxiang_pro.custom.yaml"),
+            r#"patch:
+  "speller/algebra":
+    - wanxiang_algebra:/pro/自然码
+    - wanxiang_algebra:/pro/直接辅助
+"#,
+        )
+        .unwrap();
+
+        let cfg = patcher::load_unified_config(u_str);
+        patcher::save_unified_config(u_str, cfg).unwrap();
+
+        let saved = std::fs::read_to_string(temp_dir.join("wanxiang_pro.custom.yaml")).unwrap();
+        patcher::validate_yaml(&saved, "wanxiang_pro.custom.yaml").unwrap();
+        assert!(saved.contains("wanxiang_algebra:/pro/自然码"), "应保留万象双拼规则供 /zrm 切换");
+        assert!(saved.contains("wanxiang_algebra:/pro/直接辅助"), "应保留万象辅助码规则供 /jjf /zjf 切换");
+        assert!(!saved.contains("\"speller/algebra/+\":"), "双拼布局下不应注入全拼模糊音");
+
+        // 模拟全新安装 wanxiang 基础版（真实 wanxiang.schema.yaml 使用 algebra.__patch 映射格式）
+        std::fs::write(
+            temp_dir.join("wanxiang.schema.yaml"),
+            "schema:\n  schema_id: wanxiang\n  name: 万象拼音\nspeller:\n  algebra:\n    __patch:\n      - wanxiang_algebra:/base/全拼\n",
+        )
+        .unwrap();
+        let cfg2 = patcher::load_unified_config(u_str);
+        patcher::save_unified_config(u_str, cfg2).unwrap();
+        let saved_base = std::fs::read_to_string(temp_dir.join("wanxiang.custom.yaml")).unwrap();
+        patcher::validate_yaml(&saved_base, "wanxiang.custom.yaml").unwrap();
+        assert!(
+            saved_base.contains("  speller/algebra:\n    __patch:\n      - wanxiang_algebra:/base/全拼"),
+            "全新基础版应以官方 speller/algebra.__patch 映射格式写入 wanxiang_algebra 规则: {}",
+            saved_base
+        );
 
         let _ = std::fs::remove_dir_all(&temp_dir);
     }
