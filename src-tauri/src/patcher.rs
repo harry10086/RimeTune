@@ -240,6 +240,8 @@ pub struct RimeIceToggles {
     pub spelling_hints: bool,     // 候选词旁显示拼音/声调注释 (spelling_hints)
     pub dict_comment: bool,
     pub dict_comment_chinese_to_english: bool,
+    #[serde(default)]
+    pub dict_comment_chinese_to_japanese: bool,
     pub dict_comment_english_to_chinese: bool,
     pub dict_comment_max_defs: u32,
     pub dict_comment_max_length: u32,
@@ -314,6 +316,7 @@ impl Default for RimeIceToggles {
             spelling_hints: false,
             dict_comment: true,
             dict_comment_chinese_to_english: true,
+            dict_comment_chinese_to_japanese: false,
             dict_comment_english_to_chinese: true,
             dict_comment_max_defs: 2,
             dict_comment_max_length: 50,
@@ -5196,6 +5199,9 @@ pub fn get_schema_toggles_and_fuzzy(user_dir: &str, schema_id: &str) -> SchemaSt
                         if let Some(b) = dc.get("enable_chinese_to_english").and_then(|v| v.as_bool()) {
                             toggles.dict_comment_chinese_to_english = b;
                         }
+                        if let Some(b) = dc.get("enable_chinese_to_japanese").and_then(|v| v.as_bool()) {
+                            toggles.dict_comment_chinese_to_japanese = b;
+                        }
                         if let Some(b) = dc.get("enable_english_to_chinese").and_then(|v| v.as_bool()) {
                             toggles.dict_comment_english_to_chinese = b;
                         }
@@ -5204,6 +5210,11 @@ pub fn get_schema_toggles_and_fuzzy(user_dir: &str, schema_id: &str) -> SchemaSt
                         }
                         if let Some(u) = dc.get("max_length").and_then(|v| v.as_u64()) {
                             toggles.dict_comment_max_length = u as u32;
+                        }
+                        if toggles.dict_comment_chinese_to_english && toggles.dict_comment_chinese_to_japanese {
+                            let use_ja = detect_schema_switch_state(&val, user_dir, schema_id, &["dict_lang"]).unwrap_or(false);
+                            toggles.dict_comment_chinese_to_japanese = use_ja;
+                            toggles.dict_comment_chinese_to_english = !use_ja;
                         }
                     }
 
@@ -6147,6 +6158,9 @@ pub fn load_unified_config(user_dir: &str) -> UnifiedFullConfig {
                             if let Some(b) = dc.get("enable_chinese_to_english").and_then(|v| v.as_bool()) {
                                 rime_ice_toggles.dict_comment_chinese_to_english = b;
                             }
+                            if let Some(b) = dc.get("enable_chinese_to_japanese").and_then(|v| v.as_bool()) {
+                                rime_ice_toggles.dict_comment_chinese_to_japanese = b;
+                            }
                             if let Some(b) = dc.get("enable_english_to_chinese").and_then(|v| v.as_bool()) {
                                 rime_ice_toggles.dict_comment_english_to_chinese = b;
                             }
@@ -6155,6 +6169,11 @@ pub fn load_unified_config(user_dir: &str) -> UnifiedFullConfig {
                             }
                             if let Some(u) = dc.get("max_length").and_then(|v| v.as_u64()) {
                                 rime_ice_toggles.dict_comment_max_length = u as u32;
+                            }
+                            if rime_ice_toggles.dict_comment_chinese_to_english && rime_ice_toggles.dict_comment_chinese_to_japanese {
+                                let use_ja = detect_schema_switch_state(&val, user_dir, sid, &["dict_lang"]).unwrap_or(false);
+                                rime_ice_toggles.dict_comment_chinese_to_japanese = use_ja;
+                                rime_ice_toggles.dict_comment_chinese_to_english = !use_ja;
                             }
                         }
 
@@ -7173,9 +7192,22 @@ pub fn save_unified_config(user_dir: &str, config: UnifiedFullConfig) -> Result<
             if let Some(i) = resolve_switch_index_for_schema(user_dir, target_id, "emoji") {
                 resets.insert(i, if config.rime_ice_toggles.emoji { 1 } else { 0 });
             }
+            let effective_c2j = config.rime_ice_toggles.dict_comment_chinese_to_japanese
+                && !config.rime_ice_toggles.dict_comment_chinese_to_english;
+            let effective_c2e = config.rime_ice_toggles.dict_comment_chinese_to_english;
+
             if let Some(i) = resolve_switch_index_for_schema(user_dir, target_id, "dict_comment") {
-                let dc_val = if config.rime_ice_toggles.spelling_hints { 0 } else if config.rime_ice_toggles.dict_comment_chinese_to_english || config.rime_ice_toggles.dict_comment_english_to_chinese { 1 } else { 0 };
+                let dc_val = if config.rime_ice_toggles.spelling_hints {
+                    0
+                } else if effective_c2e || effective_c2j || config.rime_ice_toggles.dict_comment_english_to_chinese {
+                    1
+                } else {
+                    0
+                };
                 resets.insert(i, dc_val);
+            }
+            if let Some(i) = resolve_switch_index_for_schema(user_dir, target_id, "dict_lang") {
+                resets.insert(i, if effective_c2j { 1 } else { 0 });
             }
             append_switch_resets(&mut rime_ice_yaml, &resets);
 
@@ -7190,6 +7222,7 @@ pub fn save_unified_config(user_dir: &str, config: UnifiedFullConfig) -> Result<
                 rime_ice_yaml.push_str("  \"translator/keep_comments\": true\n");
                 rime_ice_yaml.push_str("  dict_comment_filter:\n");
                 rime_ice_yaml.push_str("    enable_chinese_to_english: false\n");
+                rime_ice_yaml.push_str("    enable_chinese_to_japanese: false\n");
                 rime_ice_yaml.push_str("    enable_english_to_chinese: false\n");
                 rime_ice_yaml.push_str(&format!("    max_defs: {}\n", config.rime_ice_toggles.dict_comment_max_defs));
                 rime_ice_yaml.push_str(&format!("    max_length: {}\n", config.rime_ice_toggles.dict_comment_max_length));
@@ -7197,9 +7230,10 @@ pub fn save_unified_config(user_dir: &str, config: UnifiedFullConfig) -> Result<
                 rime_ice_yaml.push_str("  \"translator/spelling_hints\": 0\n");
                 rime_ice_yaml.push_str("  \"translator/always_show_comments\": false\n");
                 rime_ice_yaml.push_str("  \"translator/keep_comments\": false\n");
-                rime_ice_yaml.push_str("  # Lua 词典释义滤镜\n");
+                rime_ice_yaml.push_str("  # Lua 词典释义滤镜（中译英与中译日互斥）\n");
                 rime_ice_yaml.push_str("  dict_comment_filter:\n");
-                rime_ice_yaml.push_str(&format!("    enable_chinese_to_english: {}\n", config.rime_ice_toggles.dict_comment_chinese_to_english));
+                rime_ice_yaml.push_str(&format!("    enable_chinese_to_english: {}\n", effective_c2e));
+                rime_ice_yaml.push_str(&format!("    enable_chinese_to_japanese: {}\n", effective_c2j));
                 rime_ice_yaml.push_str(&format!("    enable_english_to_chinese: {}\n", config.rime_ice_toggles.dict_comment_english_to_chinese));
                 rime_ice_yaml.push_str(&format!("    max_defs: {}\n", config.rime_ice_toggles.dict_comment_max_defs));
                 rime_ice_yaml.push_str(&format!("    max_length: {}\n", config.rime_ice_toggles.dict_comment_max_length));

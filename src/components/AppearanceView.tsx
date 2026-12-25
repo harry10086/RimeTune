@@ -532,9 +532,9 @@ hilited_candidate_label_color: 0xFFD9F99D`;
         />
       </div>
 
-      {/* 选项配置面板 */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '18px' }}>
-        {/* 皮肤与调色盘 */}
+      {/* 选项配置面板：顶部全宽皮肤预设与调色盘 + 下方对称两列等高卡片网格 */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+        {/* 皮肤与调色盘（全宽横排，紧贴上方实时预览，调色更直观） */}
         <div
           className="glass-panel glow-card"
           style={{
@@ -849,7 +849,7 @@ hilited_candidate_label_color: 0xFFD9F99D`;
               </button>
             </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '8px' }}>
               {colorItems.map((item) => {
                 const hexVal = getEffectiveColor(item.key);
                 return (
@@ -859,18 +859,20 @@ hilited_candidate_label_color: 0xFFD9F99D`;
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'space-between',
+                      gap: '10px',
                       padding: '8px 12px',
                       borderRadius: '8px',
                       backgroundColor: 'var(--bg-tertiary)',
                       border: '1px solid var(--border)',
+                      minWidth: 0,
                     }}
                   >
-                    <div>
+                    <div style={{ minWidth: 0 }}>
                       <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-main)' }}>{item.label}</div>
                       <div style={{ fontSize: '11px', color: 'var(--text-dim)' }}>{item.desc}</div>
                     </div>
 
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
                       {/* 点击色块直接调出原生取色板 */}
                       <input
                         type="color"
@@ -914,8 +916,10 @@ hilited_candidate_label_color: 0xFFD9F99D`;
           </div>
         </div>
 
+        {/* 下方对称两列等高网格：上排 字体 | 圆角边框与行内预编辑，下排 排列布局 | 窗口内边距与间距，底部全宽 系统集成 */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '18px', alignItems: 'stretch' }}>
         {/* 布局排版与数量 */}
-        <div className="glass-panel glow-card" style={{ padding: '22px', borderRadius: '14px', display: 'flex', flexDirection: 'column', gap: '18px' }}>
+        <div className="glass-panel glow-card" style={{ padding: '22px', borderRadius: '14px', display: 'flex', flexDirection: 'column', gap: '18px', order: 3 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '16px', fontWeight: 700, color: 'var(--text-main)' }}>
             <Layout size={18} color="#34d399" />
             <span>排列布局与候选词个数</span>
@@ -1017,6 +1021,7 @@ hilited_candidate_label_color: 0xFFD9F99D`;
             display: 'flex',
             flexDirection: 'column',
             gap: '18px',
+            order: 1,
             ...(isLinux ? { opacity: 0.5, pointerEvents: 'none' } : {}),
           }}
         >
@@ -1468,6 +1473,7 @@ hilited_candidate_label_color: 0xFFD9F99D`;
             display: 'flex',
             flexDirection: 'column',
             gap: '18px',
+            order: 4,
             ...(isLinux ? { opacity: 0.5, pointerEvents: 'none' } : {}),
           }}
         >
@@ -1573,6 +1579,7 @@ hilited_candidate_label_color: 0xFFD9F99D`;
             display: 'flex',
             flexDirection: 'column',
             gap: '18px',
+            order: 2,
             ...(isLinux ? { opacity: 0.5, pointerEvents: 'none' } : {}),
           }}
         >
@@ -1734,7 +1741,7 @@ hilited_candidate_label_color: 0xFFD9F99D`;
         </div>
 
         {/* 系统级交互与集成选项 */}
-        <div className="glass-panel glow-card" style={{ padding: '22px', borderRadius: '14px', display: 'flex', flexDirection: 'column', gap: '18px' }}>
+        <div className="glass-panel glow-card" style={{ padding: '22px', borderRadius: '14px', display: 'flex', flexDirection: 'column', gap: '18px', gridColumn: '1 / -1', order: 5 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', fontSize: '16px', fontWeight: 700, color: 'var(--text-main)' }}>
             <Monitor size={18} color="#38bdf8" />
             <span>
@@ -1785,6 +1792,7 @@ hilited_candidate_label_color: 0xFFD9F99D`;
               </div>
             </>
           )}
+        </div>
         </div>
       </div>
 
