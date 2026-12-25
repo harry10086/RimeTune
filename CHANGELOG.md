@@ -4,6 +4,28 @@
 
 ---
 
+## v0.4.2
+
+### 🐛 问题修复
+* **修复 Issue #7（macOS 等平台修改「输入特性与反查扩展」后无法保存生效）**：
+  - 根因：`v0.4.0` 引入 `build_effective_page_keys_yaml` 后，与旧的 `build_schema_bindings_block` 同时输出了重复的 `"key_binder/bindings"` 键，导致包含 `build/<schema_id>.schema.yaml` 时生成的 `*.custom.yaml` 出现 YAML 重复键；
+  - 新增 `build_effective_page_keys_yaml_with_extras`，统一合并并去重 `select_first_character` / `select_last_character`、方案专属快捷绑定（`Control+e` / `Control+Shift+E`）、原有非翻页绑定与勾选的翻页键，彻底杜绝重复键；
+  - 新增回归测试 `test_no_duplicate_key_binder_bindings_with_build_schema`。
+
+### 🎨 界面优化（同步 WeaselTune v0.3.7）
+* **实时候选框模拟器全面升级**：
+  - 支持 **置顶预览（吸顶固定，可开关）**，滚动调整配色、字体或间距时始终实时可见；
+  - 新增 **「模拟暗色主题」** 预览按钮，一键切换亮/暗环境并同步加载 `color_scheme_dark` 暗色皮肤；
+  - 横排候选词溢出时支持居中安全横向滚动（`safe center`），不再裁切首尾候选词；
+  - 对齐关闭行内预编辑时的渲染效果（`wu song` 高亮块 + `^` 指示符，共用 `hilited_corner_radius`），同时保留 macOS `px` 与 Windows `pt` 字号单位差异。
+* **多页面排版优化**：
+  - 修复 `AppearanceView` 中 `margin_x` / `margin_y` / `candidate_spacing` / `spacing` 滑块数值单位换行问题；
+  - 优化「中英双向词典释义滤镜」为扁平自适应等高网格；
+  - 修复「输入特性与反查扩展」中「候选词旁显示拼音 (注音提示)」开关在小屏/高 DPI 下溢出卡片边框的问题；
+  - 「方案下载与更新」各分区卡片（方案、语法模型、可选 Lua 插件）统一改为单列（一行一张）。
+
+---
+
 ## v0.4.1
 
 ### 🧭 导航结构重构

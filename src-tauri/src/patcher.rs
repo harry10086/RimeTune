@@ -1313,6 +1313,24 @@ pub fn build_effective_page_keys_yaml(
     schema_id: &str,
     selected_keys: &[String],
 ) -> String {
+    build_effective_page_keys_yaml_with_extras(user_dir, schema_id, selected_keys, &[])
+}
+
+pub fn build_effective_page_keys_yaml_with_extras(
+    user_dir: &str,
+    schema_id: &str,
+    selected_keys: &[String],
+    extra_bindings: &[(&str, &str, &str)],
+) -> String {
+    let has_bracket = selected_keys.iter().any(|k| k == "bracket");
+    let mut select_char_header = String::new();
+    if has_bracket {
+        select_char_header.push_str("  \"key_binder/select_first_character\": \"\"\n");
+        select_char_header.push_str("  \"key_binder/select_last_character\": \"\"\n");
+    } else {
+        select_char_header.push_str("  \"key_binder/select_first_character\": \"bracketleft\"\n");
+        select_char_header.push_str("  \"key_binder/select_last_character\": \"bracketright\"\n");
+    }
     let u_path = Path::new(user_dir);
     let build_schema = u_path.join("build").join(format!("{}.schema.yaml", schema_id));
     let mut base_bindings: Option<Vec<serde_yaml::Value>> = None;
@@ -1389,6 +1407,15 @@ pub fn build_effective_page_keys_yaml(
         }
     };
 
+    let push_extras = |out: &mut String, seen: &mut std::collections::HashSet<String>| {
+        for (when, accept, toggle) in extra_bindings {
+            let sig = format!("{}|{}|{}", when, accept, toggle);
+            if seen.insert(sig) {
+                out.push_str(&format!("    - {{ when: {}, accept: \"{}\", toggle: {} }}\n", when, accept, toggle));
+            }
+        }
+    };
+
     if let Some(seq) = base_bindings {
         let mut seen = std::collections::HashSet::new();
         let mut lines = Vec::new();
@@ -1401,7 +1428,7 @@ pub fn build_effective_page_keys_yaml(
                     .get(&serde_yaml::Value::String("send".to_string()))
                     .or_else(|| map.get(&serde_yaml::Value::String("toggle".to_string())))
                     .or_else(|| map.get(&serde_yaml::Value::String("select".to_string())))
-                    .and_then(format_scalar)
+                    .and_then(|v| v.as_str().map(|s| s.to_string()).or_else(|| format_scalar(v)))
                     .unwrap_or_default();
                 if action.is_empty() { continue; }
                 let sig = format!("{}|{}|{}", when, accept, action);
@@ -1412,27 +1439,33 @@ pub fn build_effective_page_keys_yaml(
         }
 
         let mut out = String::from("\n  # 翻页与按键绑定 (RimeTune 完整覆写并关闭 import_preset，彻底清除默认 -/= 等未勾选翻页键)\n");
+        out.push_str(&select_char_header);
         out.push_str("  \"key_binder/import_preset\": ~\n");
+        let mut extra_buf = String::new();
+        push_extras(&mut extra_buf, &mut seen);
         let mut selected_buf = String::new();
         push_selected(&mut selected_buf, &mut seen);
-        if lines.is_empty() && selected_buf.is_empty() {
+        if lines.is_empty() && extra_buf.is_empty() && selected_buf.is_empty() {
             out.push_str("  \"key_binder/bindings\": []\n");
         } else {
             out.push_str("  \"key_binder/bindings\":\n");
             for l in lines {
                 out.push_str(&l);
             }
+            out.push_str(&extra_buf);
             out.push_str(&selected_buf);
         }
         return out;
     }
 
-    if selected_keys.is_empty() {
-        return String::new();
+    if selected_keys.is_empty() && extra_bindings.is_empty() {
+        return format!("\n  # 按键绑定 (选字与翻页)\n{}", select_char_header);
     }
-    let mut out = String::from("\n  # 翻页按键绑定 (支持多选启用)\n");
+    let mut out = String::from("\n  # 翻页与功能快捷开关按键绑定 (支持多选启用)\n");
+    out.push_str(&select_char_header);
     out.push_str("  \"key_binder/bindings/+\":\n");
     let mut seen = std::collections::HashSet::new();
+    push_extras(&mut out, &mut seen);
     push_selected(&mut out, &mut seen);
     out
 }
@@ -6872,36 +6905,6 @@ pub fn save_unified_config(user_dir: &str, config: UnifiedFullConfig) -> Result<
         page_keys_yaml_block.push_str("    - { when: has_menu, accept: bracketright, send: Page_Down }\n");
     }
 
-    let build_schema_bindings_block = |extra_bindings: &[(&str, &str, &str)]| -> String {
-        let mut res = String::new();
-        res.push_str("\n  # 按键绑定 (翻页与功能快捷开关)\n");
-        let has_bracket = config.key_bindings.page_up_down_keys.contains(&"bracket".to_string());
-        if has_bracket {
-            res.push_str("  \"key_binder/select_first_character\": \"\"\n");
-            res.push_str("  \"key_binder/select_last_character\": \"\"\n");
-        } else {
-            res.push_str("  \"key_binder/select_first_character\": \"bracketleft\"\n");
-            res.push_str("  \"key_binder/select_last_character\": \"bracketright\"\n");
-        }
-        res.push_str("  \"key_binder/bindings\":\n");
-        for (when, accept, toggle) in extra_bindings {
-            res.push_str(&format!("    - {{ when: {}, accept: \"{}\", toggle: {} }}\n", when, accept, toggle));
-        }
-        if config.key_bindings.page_up_down_keys.contains(&"comma_period".to_string()) {
-            res.push_str("    - { when: has_menu, accept: comma, send: Page_Up }\n");
-            res.push_str("    - { when: has_menu, accept: period, send: Page_Down }\n");
-        }
-        if config.key_bindings.page_up_down_keys.contains(&"minus_equal".to_string()) {
-            res.push_str("    - { when: has_menu, accept: minus, send: Page_Up }\n");
-            res.push_str("    - { when: has_menu, accept: equal, send: Page_Down }\n");
-        }
-        if has_bracket {
-            res.push_str("    - { when: has_menu, accept: bracketleft, send: Page_Up }\n");
-            res.push_str("    - { when: has_menu, accept: bracketright, send: Page_Down }\n");
-        }
-        res
-    };
-
     // 打字统计采集滤镜补丁
     if config.rime_ice_toggles.enable_typing_stats {
         let _ = ensure_input_stats_lua_installed(user_dir);
@@ -7205,12 +7208,15 @@ pub fn save_unified_config(user_dir: &str, config: UnifiedFullConfig) -> Result<
             if target_id == "rime_ice" {
                 rime_ice_yaml.push_str(&fuzzy_yaml_block);
             }
-            let ice_bindings_block = build_schema_bindings_block(&[
-                ("always", "Control+e", "dict_comment"),
-                ("always", "Control+Shift+E", "dict_comment"),
-            ]);
-            rime_ice_yaml.push_str(&ice_bindings_block);
-            rime_ice_yaml.push_str(&build_effective_page_keys_yaml(user_dir, target_id, &config.key_bindings.page_up_down_keys));
+            rime_ice_yaml.push_str(&build_effective_page_keys_yaml_with_extras(
+                user_dir,
+                target_id,
+                &config.key_bindings.page_up_down_keys,
+                &[
+                    ("always", "Control+e", "dict_comment"),
+                    ("always", "Control+Shift+E", "dict_comment"),
+                ],
+            ));
             rime_ice_yaml.push_str(&custom_punct_yaml_block);
             rime_ice_yaml.push_str(stats_filter_block);
             rime_ice_yaml.push_str(&custom_lua_yaml_block);
@@ -7316,12 +7322,15 @@ pub fn save_unified_config(user_dir: &str, config: UnifiedFullConfig) -> Result<
             }
 
             frost_yaml.push_str(&fuzzy_yaml_block);
-            let frost_bindings_block = build_schema_bindings_block(&[
-                ("always", "Control+e", "chinese_english"),
-                ("always", "Control+Shift+E", "chinese_english"),
-            ]);
-            frost_yaml.push_str(&frost_bindings_block);
-            frost_yaml.push_str(&build_effective_page_keys_yaml(user_dir, frost_id, &config.key_bindings.page_up_down_keys));
+            frost_yaml.push_str(&build_effective_page_keys_yaml_with_extras(
+                user_dir,
+                frost_id,
+                &config.key_bindings.page_up_down_keys,
+                &[
+                    ("always", "Control+e", "chinese_english"),
+                    ("always", "Control+Shift+E", "chinese_english"),
+                ],
+            ));
             frost_yaml.push_str(&custom_punct_yaml_block);
             frost_yaml.push_str(stats_filter_block);
             frost_yaml.push_str(&custom_lua_yaml_block);
@@ -7393,8 +7402,6 @@ pub fn save_unified_config(user_dir: &str, config: UnifiedFullConfig) -> Result<
             mint_yaml.push_str("    initial_quality: 99\n");
 
             mint_yaml.push_str(&fuzzy_yaml_block);
-            let mint_bindings_block = build_schema_bindings_block(&[]);
-            mint_yaml.push_str(&mint_bindings_block);
             mint_yaml.push_str(&build_effective_page_keys_yaml(user_dir, mint_id, &config.key_bindings.page_up_down_keys));
             mint_yaml.push_str(&custom_punct_yaml_block);
             mint_yaml.push_str(stats_filter_block);
@@ -7579,12 +7586,15 @@ pub fn save_unified_config(user_dir: &str, config: UnifiedFullConfig) -> Result<
             if !wx_is_non_full_pinyin {
                 wx_yaml.push_str(&fuzzy_yaml_block);
             }
-            let wx_bindings_block = build_schema_bindings_block(&[
-                ("always", "Control+e", "chinese_english"),
-                ("always", "Control+Shift+E", "chinese_english"),
-            ]);
-            wx_yaml.push_str(&wx_bindings_block);
-            wx_yaml.push_str(&build_effective_page_keys_yaml(user_dir, wx_id, &config.key_bindings.page_up_down_keys));
+            wx_yaml.push_str(&build_effective_page_keys_yaml_with_extras(
+                user_dir,
+                wx_id,
+                &config.key_bindings.page_up_down_keys,
+                &[
+                    ("always", "Control+e", "chinese_english"),
+                    ("always", "Control+Shift+E", "chinese_english"),
+                ],
+            ));
             wx_yaml.push_str(&custom_punct_yaml_block);
             wx_yaml.push_str(stats_filter_block);
             wx_yaml.push_str(&custom_lua_yaml_block);

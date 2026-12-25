@@ -60,6 +60,7 @@ export const AppearanceView: React.FC<AppearanceViewProps> = ({
   const [exportedYaml, setExportedYaml] = useState('');
   const [copiedToast, setCopiedToast] = useState(false);
   const [testInputText, setTestInputText] = useState('');
+  const [isPreviewPinned, setIsPreviewPinned] = useState(true);
 
   // 新建/导入皮肤弹窗状态
   const [showNewModal, setShowNewModal] = useState(false);
@@ -501,14 +502,35 @@ hilited_candidate_label_color: 0xFFD9F99D`;
         )}
       </div>
 
-      {/* 实时渲染预览区 (所见即所得，颜色调整立刻生效) */}
-      <CandidatePreview
-        styleConfig={styleConfig}
-        activeScheme={currentScheme}
-        toggles={toggles}
-        platform={env?.platform}
-        activeSchemaId={env?.active_schema_id}
-      />
+      {/* 实时渲染预览区 (支持吸顶固定，滚动调整下方设置时始终可见) */}
+      <div
+        style={{
+          position: isPreviewPinned ? 'sticky' : 'static',
+          top: '-28px',
+          zIndex: 30,
+          margin: isPreviewPinned ? '0 -28px' : '0',
+          padding: isPreviewPinned ? '12px 28px 14px' : '0',
+          backgroundColor: isPreviewPinned ? 'var(--bg-primary)' : 'transparent',
+          borderBottom: isPreviewPinned ? '1px solid var(--border)' : 'none',
+          boxShadow: isPreviewPinned ? '0 8px 24px rgba(0, 0, 0, 0.14)' : 'none',
+          transition: 'box-shadow 0.2s ease, border-color 0.2s ease',
+        }}
+      >
+        <CandidatePreview
+          styleConfig={styleConfig}
+          activeScheme={currentScheme}
+          darkScheme={
+            presetSchemes.find(
+              (s) => s.id === (styleConfig.color_scheme_dark || styleConfig.color_scheme)
+            ) || currentScheme
+          }
+          toggles={toggles}
+          platform={env?.platform}
+          activeSchemaId={env?.active_schema_id}
+          isPinned={isPreviewPinned}
+          onTogglePin={() => setIsPreviewPinned((p) => !p)}
+        />
+      </div>
 
       {/* 选项配置面板 */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '18px' }}>
@@ -1468,7 +1490,7 @@ hilited_candidate_label_color: 0xFFD9F99D`;
                 <label style={{ fontSize: '13px', color: 'var(--text-muted)', fontWeight: 600 }}>窗口水平内边距 (margin_x)</label>
                 <div style={{ fontSize: '11px', color: 'var(--text-dim)' }}>候选窗左右两侧距离内容的留白距离</div>
               </div>
-              <span style={{ fontSize: '14px', color: '#06b6d4', fontWeight: 700 }}>{styleConfig.margin_x ?? 12} px</span>
+              <span style={{ fontSize: '14px', color: '#06b6d4', fontWeight: 700, whiteSpace: 'nowrap', flexShrink: 0 }}>{styleConfig.margin_x ?? 12} px</span>
             </div>
             <input
               type="range"
@@ -1487,7 +1509,7 @@ hilited_candidate_label_color: 0xFFD9F99D`;
                 <label style={{ fontSize: '13px', color: 'var(--text-muted)', fontWeight: 600 }}>窗口垂直内边距 (margin_y)</label>
                 <div style={{ fontSize: '11px', color: 'var(--text-dim)' }}>候选窗上下两侧距离内容的留白距离</div>
               </div>
-              <span style={{ fontSize: '14px', color: '#06b6d4', fontWeight: 700 }}>{styleConfig.margin_y ?? 8} px</span>
+              <span style={{ fontSize: '14px', color: '#06b6d4', fontWeight: 700, whiteSpace: 'nowrap', flexShrink: 0 }}>{styleConfig.margin_y ?? 8} px</span>
             </div>
             <input
               type="range"
@@ -1506,7 +1528,7 @@ hilited_candidate_label_color: 0xFFD9F99D`;
                 <label style={{ fontSize: '13px', color: 'var(--text-muted)', fontWeight: 600 }}>候选词条间距 (candidate_spacing)</label>
                 <div style={{ fontSize: '11px', color: 'var(--text-dim)' }}>横排时为候选词水平间距，竖排时为行与行垂直间距</div>
               </div>
-              <span style={{ fontSize: '14px', color: '#06b6d4', fontWeight: 700 }}>{styleConfig.candidate_spacing ?? 12} px</span>
+              <span style={{ fontSize: '14px', color: '#06b6d4', fontWeight: 700, whiteSpace: 'nowrap', flexShrink: 0 }}>{styleConfig.candidate_spacing ?? 12} px</span>
             </div>
             <input
               type="range"
@@ -1529,7 +1551,7 @@ hilited_candidate_label_color: 0xFFD9F99D`;
                     : '输入中的拼音编码区与下方/右侧候选词区域的距离'}
                 </div>
               </div>
-              <span style={{ fontSize: '14px', color: '#06b6d4', fontWeight: 700 }}>{styleConfig.spacing ?? 10} px</span>
+              <span style={{ fontSize: '14px', color: '#06b6d4', fontWeight: 700, whiteSpace: 'nowrap', flexShrink: 0 }}>{styleConfig.spacing ?? 10} px</span>
             </div>
             <input
               type="range"

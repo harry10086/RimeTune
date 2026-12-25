@@ -2703,4 +2703,49 @@ GPT模型\tgpt mo xing\t100
 
         let _ = std::fs::remove_dir_all(&temp_dir);
     }
+
+    #[test]
+    fn test_no_duplicate_key_binder_bindings_with_build_schema() {
+        let temp_dir = std::env::temp_dir().join(format!(
+            "rimetune_test_dup_bindings_{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let _ = std::fs::remove_dir_all(&temp_dir);
+        std::fs::create_dir_all(temp_dir.join("build")).unwrap();
+        let u_str = temp_dir.to_str().unwrap();
+
+        std::fs::write(
+            temp_dir.join("rime_ice.schema.yaml"),
+            "schema:\n  schema_id: rime_ice\n  name: 雾凇拼音\nswitches:\n  - name: ascii_mode\n    states: [中, 英]\n  - name: emoji\n    states: [💀, 😄]\n",
+        )
+        .unwrap();
+        std::fs::write(
+            temp_dir.join("build").join("rime_ice.schema.yaml"),
+            r#"schema:
+  schema_id: rime_ice
+key_binder:
+  bindings:
+    - { when: has_menu, accept: comma, send: Page_Up }
+    - { when: has_menu, accept: period, send: Page_Down }
+    - { when: composing, accept: Tab, send: Shift+Right }
+"#,
+        )
+        .unwrap();
+
+        let mut cfg = patcher::load_unified_config(u_str);
+        cfg.rime_ice_toggles.emoji = false;
+        patcher::save_unified_config(u_str, cfg).unwrap();
+
+        let saved = std::fs::read_to_string(temp_dir.join("rime_ice.custom.yaml")).unwrap();
+        patcher::validate_yaml(&saved, "rime_ice.custom.yaml").unwrap();
+        let count = saved.matches("\"key_binder/bindings\"").count();
+        assert_eq!(count, 1, "rime_ice.custom.yaml 中只能出现一次 key_binder/bindings，实际 {} 次:\n{}", count, saved);
+        assert!(saved.contains("accept: \"Control+e\", toggle: dict_comment"), "应保留 Control+e 快捷键绑定");
+        assert!(saved.contains("accept: \"Tab\", send: \"Shift+Right\""), "应保留 build 展开的 Tab 绑定");
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
 }
