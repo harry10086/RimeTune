@@ -91,6 +91,16 @@ export const CandidatePreview: React.FC<CandidatePreviewProps> = ({
   // Windows 96 DPI 下使用原生 pt 与小狼毫对齐，macOS 下使用 px 与鼠须管真实渲染字号 1:1 对齐。
   const fontUnit = isMacos ? 'px' : 'pt';
 
+  const shadowRadius = styleConfig.shadow_radius ?? 0;
+  const shadowOffsetX = styleConfig.shadow_offset_x ?? 0;
+  const shadowOffsetY = styleConfig.shadow_offset_y ?? (shadowRadius > 0 ? shadowRadius : 4);
+  const shadowColor = currentScheme.shadow_color || 'rgba(0, 0, 0, 0.35)';
+  const defaultLabelFormat = isMacos ? '%s.' : '%s';
+  const labelFormat = styleConfig.label_format ?? defaultLabelFormat;
+  const markText = styleConfig.mark_text;
+  const hilitePadX = styleConfig.hilite_padding_x ?? (isMacos ? 8 : 12);
+  const hilitePadY = styleConfig.hilite_padding_y ?? (isMacos ? 3 : 7);
+
   const previewFontFamily = (() => {
     const f = (styleConfig.font_face || '').trim();
     if (!f) return isMacos ? '"PingFang SC", "Hiragino Sans GB", sans-serif' : 'Segoe UI, Microsoft YaHei UI, sans-serif';
@@ -111,8 +121,8 @@ export const CandidatePreview: React.FC<CandidatePreviewProps> = ({
     fontFamily: previewFontFamily,
     boxShadow: isMacos
       ? '0 6px 20px rgba(0, 0, 0, 0.18)'
-      : styleConfig.shadow_radius !== undefined && styleConfig.shadow_radius > 0
-        ? `0 ${styleConfig.shadow_radius * 2}px ${styleConfig.shadow_radius * 4}px rgba(0, 0, 0, 0.35)`
+      : shadowRadius > 0
+        ? `${shadowOffsetX}px ${shadowOffsetY}px ${shadowRadius * 2}px ${shadowColor}`
         : '0 4px 16px rgba(0, 0, 0, 0.14)',
     padding: `${marginY}px ${marginX}px`,
     display: 'inline-flex',
@@ -354,7 +364,7 @@ export const CandidatePreview: React.FC<CandidatePreviewProps> = ({
                     display: 'flex',
                     alignItems: 'center',
                     gap: isMacos ? '4px' : '6px',
-                    padding: isMacos ? '3px 8px' : '7px 12px',
+                    padding: `${hilitePadY}px ${hilitePadX}px`,
                     borderRadius: `${effectiveHilitedRadius}px`,
                     backgroundColor: candBack,
                     color: candText,
@@ -364,22 +374,35 @@ export const CandidatePreview: React.FC<CandidatePreviewProps> = ({
                     whiteSpace: 'nowrap',
                   }}
                 >
-                  {/* 高亮候选词标记条 (如 Win11 hilited_mark_color 侧边强调色条) */}
-                  {isHilited && currentScheme.hilited_mark_color && (
-                    <span
-                      style={{
-                        display: 'inline-block',
-                        width: '3px',
-                        height: '14px',
-                        borderRadius: '2px',
-                        backgroundColor: currentScheme.hilited_mark_color,
-                        marginRight: '2px',
-                        flexShrink: 0,
-                      }}
-                    />
+                  {/* 高亮候选词标记（优先遵循 mark_text；空字符串表示不显示标记条） */}
+                  {isHilited && markText !== '' && (
+                    markText ? (
+                      <span
+                        style={{
+                          color: currentScheme.hilited_mark_color || candText,
+                          marginRight: '2px',
+                          flexShrink: 0,
+                          fontSize: `${effectiveLabelPoint}${fontUnit}`,
+                        }}
+                      >
+                        {markText}
+                      </span>
+                    ) : currentScheme.hilited_mark_color ? (
+                      <span
+                        style={{
+                          display: 'inline-block',
+                          width: '3px',
+                          height: '14px',
+                          borderRadius: '2px',
+                          backgroundColor: currentScheme.hilited_mark_color,
+                          marginRight: '2px',
+                          flexShrink: 0,
+                        }}
+                      />
+                    ) : null
                   )}
 
-                  {/* 序号（macOS 鼠须管默认带句点 "1."，Windows 小狼毫默认 "%s" 无句点） */}
+                  {/* 序号（遵循 label_format，macOS 默认 "%s."，Windows 默认 "%s"） */}
                   <span
                     style={{
                       fontFamily: styleConfig.label_font_face || styleConfig.font_face || 'inherit',
@@ -387,7 +410,7 @@ export const CandidatePreview: React.FC<CandidatePreviewProps> = ({
                       color: candLabel,
                     }}
                   >
-                    {isMacos ? `${cand.num}.` : cand.num}
+                    {labelFormat.includes('%s') ? labelFormat.replace('%s', String(cand.num)) : `${cand.num}${labelFormat}`}
                   </span>
 
                   {/* 候选字（原生为常规字重，不对高亮项强行加粗） */}

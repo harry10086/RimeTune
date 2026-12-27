@@ -4,6 +4,24 @@
 
 ---
 
+## v0.4.4
+
+### ✨ 新特性与跨平台适配（同步 WeaselTune v0.3.9 + PR #11）
+* **小狼毫 `0.18+` 高级渲染字段、模拟器联动与字体检测**：
+  - `WeaselStyleConfig` 补全 `antialias_mode`、`hover_type`、`label_format`、`mark_text`、`paging_on_scroll`、`ascii_tip_follow_cursor`、`shadow_offset_x/y`、`hilite_padding_x/y` 读写支持（**仅 Windows 写入与展示「高级渲染与交互（小狼毫 0.18+）」卡片**，macOS / Linux 自动隐藏并忽略）；
+  - 实时候选框模拟器联动支持 `label_format`、`mark_text`、`shadow_offset_x/y` + `shadow_color` 与 `hilite_padding_x/y`，保留 macOS 专属 `px` 字号单位、默认 `%s.` 序号格式与紧凑行距；
+  - 快捷字体按钮对照 `systemFonts` 检测，本机未安装的字体自动置灰并标注 **`(未安装)`**。
+* **万象专属增强**：
+  - 新增万象 **`user_predict`（上下文学习与预测）** 四档切换（方案默认 / 关闭预测 / 上下文调频 / 弹出预测）；
+  - 未显式覆盖 `grammar/language` 时自动回退探测基础 `*.schema.yaml` 内置的 `grammar.language` 与搭配长度参数；
+  - 新增 `.dict.yaml` YAML 头部跳过解析，万象方案无 `custom_phrase.txt` 时自动回退读取与统计 `custom_phrase.dict.yaml`。
+
+### 🐛 问题修复
+* **修复外观页修改 `page_size` 不生效**：`save_weasel_config()` 在全平台无损同步更新 `default.custom.yaml` 的 `"menu/page_size"`（及已启用方案中已显式覆写的 `"menu/page_size"`），`load_unified_config()` 同步从 `default.custom.yaml` 读取以保持一致；
+* **Windows `WeaselServer.exe /q` 2 秒超时保护**（PR #11）：在 `stop_weasel_server()` 中增加 2 秒超时等待与强制结束兜底，避免部署重启卡死。
+
+---
+
 ## v0.4.3
 
 ### 🇯🇵 新特性（同步 WeaselTune v0.3.8）
