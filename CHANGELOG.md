@@ -4,6 +4,25 @@
 
 ---
 
+## v0.4.5
+
+### ✨ 新特性（同步 WeaselTune v0.4.0–v0.4.1 + PR #12）
+* **新增 7 项万象底层输入特性开关**（仅作用于 `wanxiang*.custom.yaml`，默认全部跟随万象原生行为）：
+  - 中文拼音字母补全联想（`translator/enable_completion`）；
+  - 英文 / 混输前缀联想（`wanxiang_english/enable_completion` + `wanxiang_mixedcode/enable_completion`）；
+  - 中英混输自动加空格（`wanxiang_english/english_spacing`：智能默认 / 关闭 / 前加 / 后加）；
+  - 斜杠 `/` 符号表与特殊指令开关；
+  - `Ctrl + 1~0` 局部上屏开关（避免与浏览器/IDE 切标签快捷键冲突）；
+  - 无感自动造词开关（`translator/core_word_length` + `add_user_dict/enable_auto_phrase`）；
+  - 网址 / 邮箱直通识别开关（`recognizer/patterns/url & email`）。
+
+### 🛠️ 问题修复与体验优化
+* **完善无 `*.custom.yaml` 时的基础方案开关默认状态读取**：`get_schema_toggles_and_fuzzy` 与 `load_unified_config` 同步读取基础 `*.schema.yaml` 中的 `dict_comment_filter`、`dict_lang`（修复雾凇修改版重装后中译英/中译日误显）、`tone_hint`、`user_predict_mode` 与 `grammar.language`；
+* **保留 `custom_phrase.dict.yaml` 标准头部**：`save_custom_phrases` 写入 `.dict.yaml` 文件时自动保留 `--- / name / version / sort / use_preset_vocabulary / ...` 头部；
+* **优化自定义短语页面状态显示**：修复 `PhrasesView` 在异步加载完成前或仅存在 `custom_phrase.dict.yaml` 时误显示 `(未创建)` 的问题，监听短语数量实时刷新，并补充万象专属提示。
+
+---
+
 ## v0.4.4
 
 ### ✨ 新特性与跨平台适配（同步 WeaselTune v0.3.9 + PR #11）

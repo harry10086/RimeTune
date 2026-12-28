@@ -2221,6 +2221,94 @@ export const RimeIceView: React.FC<RimeIceViewProps> = ({
             </div>
           )}
 
+          {isWanxiang && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', padding: '16px', borderRadius: '10px', backgroundColor: 'var(--bg-tertiary)', border: '1px solid var(--border)', gridColumn: '1 / -1' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px' }}>
+                <div style={{ fontSize: '14px', fontWeight: 700, color: 'var(--text-main)' }}>
+                  万象底层输入特性开关（高级）
+                </div>
+                <div style={{ fontSize: '11px', color: 'var(--text-dim)' }}>
+                  仅写入 <span className="mono">wanxiang*.custom.yaml</span>，默认全部跟随万象原生行为
+                </div>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '10px' }}>
+                {([
+                  { key: 'wx_enable_completion', title: '中文拼音字母补全联想', desc: '关闭后不再根据未打完的拼音自动猜测后续音节' },
+                  { key: 'wx_english_completion', title: '英文 / 混输前缀联想', desc: '关闭后打 em 不再弹出一长串英文补全候选' },
+                  { key: 'wx_slash_symbols', title: '斜杠 / 符号表与特殊指令', desc: '关闭后按 / 直接上屏 /，不再触发 /ebq、/sym、/zrm' },
+                  { key: 'wx_partial_commit', title: 'Ctrl + 1~0 局部上屏', desc: '关闭后避免与浏览器 / IDE 切标签快捷键冲突' },
+                  { key: 'wx_auto_phrase', title: '无感自动造词', desc: '关闭后不再按段自动学词，保持词库纯净' },
+                  { key: 'wx_url_email_recognizer', title: '网址 / 邮箱直通识别', desc: '关闭后输入 www. 或 @ 不进入特殊直通状态' },
+                ] as const).map((item) => {
+                  const checked = toggles[item.key] ?? true;
+                  return (
+                    <div
+                      key={item.key}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '10px',
+                        padding: '10px 12px',
+                        borderRadius: '8px',
+                        backgroundColor: 'var(--bg-primary)',
+                        border: checked ? '1px solid var(--border)' : '1px solid rgba(56, 189, 248, 0.45)',
+                      }}
+                    >
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontSize: '12.5px', fontWeight: 600, color: 'var(--text-main)' }}>{item.title}</div>
+                        <div style={{ fontSize: '11px', color: 'var(--text-dim)', marginTop: '2px' }}>{item.desc}</div>
+                      </div>
+                      <label className="toggle-switch" style={{ flexShrink: 0 }}>
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) => updateToggles({ [item.key]: e.target.checked })}
+                        />
+                        <span className="slider"></span>
+                      </label>
+                    </div>
+                  );
+                })}
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px', padding: '10px 12px', borderRadius: '8px', backgroundColor: 'var(--bg-primary)', border: '1px solid var(--border)' }}>
+                <div>
+                  <div style={{ fontSize: '12.5px', fontWeight: 600, color: 'var(--text-main)' }}>中英混输自动加空格 (english_spacing)</div>
+                  <div style={{ fontSize: '11px', color: 'var(--text-dim)', marginTop: '2px' }}>控制连续输入英文单词时是否自动插入空格</div>
+                </div>
+                <div style={{ display: 'inline-flex', padding: '2px', borderRadius: '7px', backgroundColor: 'var(--bg-tertiary)', border: '1px solid var(--border)', gap: '2px' }}>
+                  {[
+                    { id: '', label: '智能默认' },
+                    { id: 'off', label: '关闭' },
+                    { id: 'before', label: '前加' },
+                    { id: 'after', label: '后加' },
+                  ].map((opt) => {
+                    const active = (toggles.wx_english_spacing || '') === opt.id || (opt.id === '' && toggles.wx_english_spacing === 'smart');
+                    return (
+                      <button
+                        key={opt.id || 'smart'}
+                        type="button"
+                        onClick={() => updateToggles({ wx_english_spacing: opt.id })}
+                        style={{
+                          padding: '4px 10px',
+                          borderRadius: '5px',
+                          border: 'none',
+                          fontSize: '11.5px',
+                          fontWeight: active ? 700 : 500,
+                          cursor: 'pointer',
+                          backgroundColor: active ? 'rgba(56, 189, 248, 0.2)' : 'transparent',
+                          color: active ? '#38bdf8' : 'var(--text-dim)',
+                        }}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Octagram 上下文语言模型卡片 (万象拼音 / 雾凇拼音 / 本地检测到 .gram 模型) */}
           {(isWanxiang || isIce || availableGrammarModels.length > 0) && (
             <div
